@@ -1,6 +1,12 @@
-import { createSpaceModule, createTaskModule, type InboxSource } from "@nando/core";
+import {
+  createSpaceModule,
+  createTaskModule,
+  type InboxSource,
+  type TaskEvent,
+  type TaskEventOutbox,
+} from "@nando/core";
 import { newId, systemClock } from "@nando/kernel";
-import { createLogger } from "@nando/platform";
+import { appendOutbox, createLogger, type OutboxEventInput } from "@nando/platform";
 import { Scalar } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
 import { openAPIRouteHandler } from "hono-openapi";
@@ -31,6 +37,36 @@ import type { ApiDeps, ApiEnv } from "./types";
 export type { ApiDeps } from "./types";
 
 /**
+ * Traduce un evento di dominio nel record dell'outbox: l'`eventId` nasce qui,
+ * la versione parte da 1 e l'`occurredAt` diventa una stringa ISO nel payload
+ * (ADR-0029).
+ */
+function toOutboxEvent(event: TaskEvent): OutboxEventInput {
+  const { type, occurredAt, ...payload } = event;
+
+  return {
+    eventId: newId(),
+    type,
+    version: 1,
+    aggregateType: "task",
+    aggregateId: event.taskId,
+    payload: { ...payload, occurredAt: occurredAt.toISOString() },
+    occurredAt,
+  };
+}
+
+/**
+ * Adapter della porta `TaskEventOutbox`: la costruzione non tocca il database,
+ * la scrittura usa la connessione del comando. Per questo `docs:check` può
+ * costruire l'app con un database finto.
+ */
+export function createTaskEventOutbox(): TaskEventOutbox {
+  return {
+    append: (conn, event) => appendOutbox(conn, toOutboxEvent(event)),
+  };
+}
+
+/**
  * Costruisce i moduli di dominio una volta e monta i route group.
  *
  * I moduli non toccano il database alla costruzione: ricevono solo le
@@ -57,6 +93,7 @@ export function createContractApp(deps: ApiDeps) {
       get: (spaceId) => spaces.queries.get(spaceId),
     },
     defaultTimeZone: deps.config.OWNER_TIME_ZONE,
+    outbox: createTaskEventOutbox(),
   });
 
   inboxSources.push({

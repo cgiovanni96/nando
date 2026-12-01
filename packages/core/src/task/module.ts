@@ -1,7 +1,7 @@
 import type { Clock } from "@nando/kernel";
 
 import { createTaskCommands } from "./commands";
-import type { TaskDatabase, TaskSpacePort } from "./ports";
+import type { TaskDatabase, TaskEventOutbox, TaskSpacePort } from "./ports";
 import { createTaskQueries } from "./queries";
 
 export type TaskModuleDeps = {
@@ -10,11 +10,19 @@ export type TaskModuleDeps = {
   ids: () => string;
   spacePort: TaskSpacePort;
   defaultTimeZone: string;
+  outbox: TaskEventOutbox;
 };
 
-export function createTaskModule({ db, clock, ids, spacePort, defaultTimeZone }: TaskModuleDeps) {
+export function createTaskModule({
+  db,
+  clock,
+  ids,
+  spacePort,
+  defaultTimeZone,
+  outbox,
+}: TaskModuleDeps) {
   return {
-    commands: createTaskCommands({ db, clock, ids, spacePort, defaultTimeZone }),
+    commands: createTaskCommands({ db, clock, ids, spacePort, defaultTimeZone, outbox }),
     queries: createTaskQueries({ db, clock }),
   };
 }
