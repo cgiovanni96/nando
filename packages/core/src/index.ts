@@ -55,6 +55,18 @@ export {
   type ScheduleInput,
   type TemporalState,
 } from "./task/schedule";
+export { generateOccurrences, type GeneratedOccurrence } from "./task/recurrence-generator";
+export {
+  parseRecurrenceRule,
+  recurrenceLabel,
+  serializeRecurrenceRule,
+  WEEKDAYS,
+  type RecurrenceEnd,
+  type RecurrenceFrequency,
+  type RecurrenceLabelPart,
+  type RecurrenceRule,
+  type Weekday,
+} from "./task/recurrence";
 export type { TaskCompleted, TaskCompletionReverted, TaskEvent } from "./task/events";
 export { createTaskModule, type TaskModule, type TaskModuleDeps } from "./task/module";
 export type { AgendaFilter, BoardFilter } from "./task/queries";
