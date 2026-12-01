@@ -58,7 +58,13 @@ export {
 export type { TaskCompleted, TaskCompletionReverted, TaskEvent } from "./task/events";
 export { createTaskModule, type TaskModule, type TaskModuleDeps } from "./task/module";
 export type { AgendaFilter, BoardFilter } from "./task/queries";
-export type { TaskCommandDb, TaskDatabase, TaskSpacePort, TaskTransaction } from "./task/ports";
+export type {
+  TaskCommandDb,
+  TaskDatabase,
+  TaskEventOutbox,
+  TaskSpacePort,
+  TaskTransaction,
+} from "./task/ports";
 export {
   task,
   taskCompletion,

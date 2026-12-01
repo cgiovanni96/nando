@@ -4,7 +4,10 @@ import {
   createLogger,
   loadEnv,
   parseWorkerConfig,
+  startJobRuntime,
 } from "@nando/platform";
+
+import { consumers } from "./consumers";
 
 export const WORKER_MODULE = "worker" as const;
 
@@ -31,20 +34,27 @@ async function main() {
     throw error;
   }
 
-  logger.info({}, "worker ready");
+  const runtime = await startJobRuntime({
+    databaseUrl: config.DATABASE_URL,
+    db,
+    logger,
+    consumers,
+  }).catch(async (error: unknown) => {
+    await close();
+    throw error;
+  });
 
-  const keepAlive = setInterval(() => {
-    // Nessun job in M0: il processo resta vivo finché non arriva un segnale.
-  }, 60_000);
+  logger.info({}, "worker ready");
 
   let stopping = false;
 
   async function shutdown(signal: string) {
     if (stopping) return;
     stopping = true;
-    clearInterval(keepAlive);
     logger.info({ signal }, "worker received signal, stopping");
+    await runtime.stop();
     await close();
+    logger.info({}, "worker stopped");
     process.exit(0);
   }
 

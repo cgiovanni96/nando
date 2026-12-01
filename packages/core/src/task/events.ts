@@ -1,7 +1,8 @@
 /**
- * Eventi del modulo Task (ADR-0004). Fanno parte del contratto: Habits li
- * consumerà in M5 per creare e rettificare le evidenze, deduplicate per
- * `activityId`. Oggi non c'è un bus né un consumatore.
+ * Eventi del modulo Task (ADR-0004). Fanno parte del contratto: i comandi li
+ * scrivono nell'outbox nella stessa transazione dell'aggregato (ADR-0029) e
+ * Habits li consumerà in M5 per creare e rettificare le evidenze, deduplicate
+ * per `activityId`.
  */
 export type TaskCompleted = {
   type: "TaskCompleted";

@@ -14,7 +14,7 @@ import {
   type TaskStatus,
 } from "./domain";
 import { findTask, findTaskIncludingDeleted, scheduleColumns } from "./mapper";
-import type { TaskCommandDb, TaskDatabase, TaskSpacePort } from "./ports";
+import type { TaskCommandDb, TaskDatabase, TaskEventOutbox, TaskSpacePort } from "./ports";
 import { buildSchedule, type Schedule, type ScheduleInput } from "./schedule";
 import { task, taskCompletion, taskOccurrence, taskRectification } from "./schema";
 
@@ -25,6 +25,8 @@ export type TaskCommandDeps = {
   spacePort: TaskSpacePort;
   /** Timezone IANA dei nuovi task: `OWNER_TIME_ZONE` (ADR-0004). */
   defaultTimeZone: string;
+  /** Outbox degli eventi del modulo (ADR-0029): scrive nella transazione del comando. */
+  outbox: TaskEventOutbox;
 };
 
 export type CreateTaskInput = {
@@ -99,6 +101,7 @@ export function createTaskCommands({
   ids,
   spacePort,
   defaultTimeZone,
+  outbox,
 }: TaskCommandDeps) {
   /**
    * Cambio di stato dell'unica occorrenza. `effect` aggiunge le scritture del
@@ -320,13 +323,22 @@ export function createTaskCommands({
       return transition(input.taskId, TASK_STATUS_TARGETS.complete, tx, {
         effect: async (conn, occurrence, now) => {
           const activityId = occurrence.activityId ?? ids();
+          const completionId = ids();
           await conn.insert(taskCompletion).values({
-            id: ids(),
+            id: completionId,
             occurrenceId: occurrence.id,
             activityId,
             occurredAt: now,
             provenance: "manual",
             createdAt: now,
+          });
+          await outbox.append(conn, {
+            type: "TaskCompleted",
+            taskId: input.taskId,
+            occurrenceId: occurrence.id,
+            completionId,
+            activityId,
+            occurredAt: now,
           });
           return ok({ activityId, closedAt: null });
         },
@@ -361,7 +373,7 @@ export function createTaskCommands({
         violation: reopenViolation,
         effect: async (conn, occurrence, now) => {
           const [active] = await conn
-            .select({ id: taskCompletion.id })
+            .select({ id: taskCompletion.id, activityId: taskCompletion.activityId })
             .from(taskCompletion)
             .leftJoin(taskRectification, eq(taskRectification.completionId, taskCompletion.id))
             .where(
@@ -373,13 +385,23 @@ export function createTaskCommands({
           // Dopo il backfill della 0007 ogni occorrenza completata ha un
           // Completion attivo; se mancasse, si riapre comunque senza rettifica.
           if (active) {
+            const rectificationId = ids();
             await conn.insert(taskRectification).values({
-              id: ids(),
+              id: rectificationId,
               completionId: active.id,
               action: "revert",
               reason: null,
               provenance: "manual",
               createdAt: now,
+            });
+            await outbox.append(conn, {
+              type: "TaskCompletionReverted",
+              taskId: input.taskId,
+              occurrenceId: occurrence.id,
+              completionId: active.id,
+              activityId: occurrence.activityId ?? active.activityId,
+              rectificationId,
+              occurredAt: now,
             });
           }
           return ok({ closedAt: null });
