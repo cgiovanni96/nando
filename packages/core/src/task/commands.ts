@@ -4,12 +4,14 @@ import { err, ok } from "@nando/kernel";
 
 import {
   normalizeTaskTitle,
+  reminderViolation,
   reopenViolation,
   restoreViolation,
   spaceViolation,
   TASK_STATUS_TARGETS,
   titleViolation,
   transitionViolation,
+  type ReminderMode,
   type RescheduleScope,
   type Task,
   type TaskStatus,
@@ -87,6 +89,14 @@ export type MoveTaskInput = {
 export type SetRecurrenceInput = {
   taskId: string;
   recurrenceRule: string;
+};
+
+/** Promemoria del Task: vale per tutte le occorrenze, quindi senza scope. */
+export type SetReminderInput = {
+  taskId: string;
+  expectedVersion: number;
+  reminderMode: ReminderMode;
+  reminderOffsetMinutes: number | null;
 };
 
 /**
@@ -253,6 +263,8 @@ type LockedTask = {
   endedAt: Date | null;
   spaceId: string | null;
   timeZone: string;
+  reminderMode: ReminderMode;
+  reminderOffsetMinutes: number | null;
   version: number;
   deletedAt: Date | null;
   anchorAllDay: boolean | null;
@@ -276,6 +288,8 @@ async function lockTask(conn: TaskCommandDb, taskId: string): Promise<LockedTask
       endedAt: task.endedAt,
       spaceId: task.spaceId,
       timeZone: task.timeZone,
+      reminderMode: task.reminderMode,
+      reminderOffsetMinutes: task.reminderOffsetMinutes,
       version: task.version,
       deletedAt: task.deletedAt,
       anchorAllDay: task.anchorAllDay,
@@ -698,6 +712,9 @@ export function createTaskCommands({
         recurrenceRule: serializeRecurrenceRule(rule),
         ...anchorColumns(next),
         timeZone: locked.timeZone,
+        // Lo split eredita il promemoria del Task vecchio (ADR-0029).
+        reminderMode: locked.reminderMode,
+        reminderOffsetMinutes: locked.reminderOffsetMinutes,
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -1212,6 +1229,55 @@ export function createTaskCommands({
         if (input.scope === "occurrence") return rescheduleOccurrence(conn, ctx);
         if (input.scope === "series") return rescheduleSeries(conn, ctx);
         return splitSeries(conn, ctx);
+      });
+    },
+
+    /**
+     * Cambia il promemoria del Task, che vale per tutta la serie. Se cambia,
+     * `TaskReminderChanged` fa riregistrare al producer dueSoon e starts
+     * delle occorrenze aperte (ADR-0029). Gli stessi valori non scrivono.
+     */
+    async setReminder(input: SetReminderInput, tx?: TaskCommandDb): Promise<Result<Task>> {
+      const violation = reminderViolation(input.reminderMode, input.reminderOffsetMinutes);
+      if (violation) return err(violation);
+
+      const now = clock.now();
+
+      return runInTransaction(db, tx, async (conn) => {
+        const locked = await lockTask(conn, input.taskId);
+        if (!locked || locked.deletedAt) return err(notFound());
+        if (locked.version !== input.expectedVersion) return err(versionConflict(locked.version));
+
+        if (
+          locked.reminderMode === input.reminderMode &&
+          locked.reminderOffsetMinutes === input.reminderOffsetMinutes
+        ) {
+          const view = await findTask(conn, input.taskId);
+          return view ? ok(view) : err(notFound());
+        }
+
+        const invalidSpace = await spaceError(spacePort, locked.spaceId);
+        if (invalidSpace) return err(invalidSpace);
+
+        await conn
+          .update(task)
+          .set({
+            reminderMode: input.reminderMode,
+            reminderOffsetMinutes: input.reminderOffsetMinutes,
+            version: locked.version + 1,
+            updatedAt: now,
+          })
+          .where(eq(task.id, input.taskId));
+
+        await outbox.append(conn, {
+          type: "TaskReminderChanged",
+          taskId: input.taskId,
+          seriesId: locked.seriesId,
+          occurredAt: now,
+        });
+
+        const view = await findTask(conn, input.taskId);
+        return view ? ok(view) : err(notFound());
       });
     },
 

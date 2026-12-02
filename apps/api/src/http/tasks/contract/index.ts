@@ -99,6 +99,13 @@ export {
   type RescheduleTaskRequest,
 } from "@api/http/tasks/operations/reschedule-task/contract";
 export {
+  setReminderRequestExample,
+  setReminderRequestFactory,
+  setReminderRequestSchema,
+  setReminderResponseExample,
+  type SetReminderRequest,
+} from "@api/http/tasks/operations/set-reminder/contract";
+export {
   removeRecurrenceRequestExample,
   removeRecurrenceRequestFactory,
   removeRecurrenceRequestSchema,

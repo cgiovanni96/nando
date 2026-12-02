@@ -50,6 +50,9 @@ export const scheduledNotification = pgTable(
     body: text("body").notNull(),
     deepLink: text("deep_link"),
     priority: text("priority").$type<NotificationPriority>().notNull(),
+    // Thread chiuso quando la richiesta scatta (ADR-0029): l'overdue chiude il
+    // promemoria dell'occorrenza, che sta in un altro thread.
+    resolvesThreadKey: text("resolves_thread_key"),
     status: text("status").$type<ScheduledNotificationStatus>().notNull().default("pending"),
     firedAt: timestamp("fired_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),

@@ -16,6 +16,7 @@ import {
   type ScheduledNotification,
 } from "./domain";
 import type {
+  CancelPendingInput,
   NotificationCommandDb,
   NotificationDatabase,
   NotificationEventOutbox,
@@ -182,6 +183,26 @@ export function createNotificationCommands({
             activeNotification,
           ),
         );
+
+      // Il thread indicato dal producer si chiude con questo segnale: l'overdue
+      // risolve il promemoria ancora attivo della stessa occorrenza (ADR-0029).
+      if (request.resolvesThreadKey) {
+        await conn
+          .update(notification)
+          .set({
+            resolvedAt: now,
+            resolutionReason: "superseded",
+            supersededBy: created.id,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(notification.recipientId, request.recipientId),
+              eq(notification.threadKey, request.resolvesThreadKey),
+              activeNotification,
+            ),
+          );
+      }
     }
 
     await conn
@@ -190,6 +211,76 @@ export function createNotificationCommands({
       .where(eq(scheduledNotification.id, request.id));
 
     return created !== undefined;
+  }
+
+  /**
+   * Registrazione sulla connessione del chiamante: un `requestId` già visto
+   * restituisce la sua riga, una pendente con la stessa `dedupKey` passa a
+   * `cancelled` con motivo `rescheduled` e la nuova ne prende il posto.
+   */
+  async function register(
+    conn: NotificationCommandDb,
+    input: NotificationRequestInput,
+  ): Promise<Result<ScheduledNotification>> {
+    const existing = await findRequest(conn, input.recipientId, input.requestId);
+    if (existing) return ok(existing);
+
+    const now = clock.now();
+
+    await conn
+      .update(scheduledNotification)
+      .set({
+        status: "cancelled",
+        cancelledAt: now,
+        resolutionReason: "rescheduled",
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(scheduledNotification.recipientId, input.recipientId),
+          eq(scheduledNotification.dedupKey, input.dedupKey),
+          eq(scheduledNotification.status, "pending"),
+        ),
+      );
+
+    const [created] = await conn
+      .insert(scheduledNotification)
+      .values({
+        id: ids(),
+        requestId: input.requestId,
+        recipientId: input.recipientId,
+        dedupKey: input.dedupKey,
+        threadKey: input.threadKey,
+        source: input.source,
+        entityType: input.entityRef.type,
+        entityId: input.entityRef.id,
+        trigger: input.trigger,
+        triggerAt: input.triggerAt,
+        timeZone: input.timeZone,
+        title: input.title.trim(),
+        body: input.body,
+        deepLink: input.deepLink,
+        priority: input.priority,
+        resolvesThreadKey: input.resolvesThreadKey ?? null,
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    if (created) return ok(created);
+
+    // Una registrazione concorrente ha vinto: con lo stesso `requestId` è
+    // un replay, altrimenti il chiamante riprova.
+    const raced = await findRequest(conn, input.recipientId, input.requestId);
+    if (raced) return ok(raced);
+
+    return err({
+      code: "version_conflict",
+      message: "Richiesta di notifica concorrente sulla stessa dedupKey.",
+      retryable: true,
+    });
   }
 
   /** Un giro del dispatcher su un lotto: una transazione, righe bloccate. */
@@ -235,66 +326,67 @@ export function createNotificationCommands({
       const violation = requestViolation(input);
       if (violation) return err(violation);
 
+      return runInTransaction(db, tx, (conn) => register(conn, input));
+    },
+
+    /**
+     * Come `request`, solo se per la `dedupKey` c'è già una richiesta
+     * pendente: senza, non scrive nulla e restituisce `null`. Un `requestId`
+     * già visto restituisce la sua riga.
+     */
+    async replacePending(
+      input: NotificationRequestInput,
+      tx?: NotificationCommandDb,
+    ): Promise<Result<ScheduledNotification | null>> {
+      const violation = requestViolation(input);
+      if (violation) return err(violation);
+
       return runInTransaction(db, tx, async (conn) => {
         const existing = await findRequest(conn, input.recipientId, input.requestId);
         if (existing) return ok(existing);
 
-        const now = clock.now();
-
-        await conn
-          .update(scheduledNotification)
-          .set({
-            status: "cancelled",
-            cancelledAt: now,
-            resolutionReason: "rescheduled",
-            updatedAt: now,
-          })
+        const [pending] = await conn
+          .select({ id: scheduledNotification.id })
+          .from(scheduledNotification)
           .where(
             and(
               eq(scheduledNotification.recipientId, input.recipientId),
               eq(scheduledNotification.dedupKey, input.dedupKey),
               eq(scheduledNotification.status, "pending"),
             ),
-          );
+          )
+          .limit(1);
 
-        const [created] = await conn
-          .insert(scheduledNotification)
-          .values({
-            id: ids(),
-            requestId: input.requestId,
-            recipientId: input.recipientId,
-            dedupKey: input.dedupKey,
-            threadKey: input.threadKey,
-            source: input.source,
-            entityType: input.entityRef.type,
-            entityId: input.entityRef.id,
-            trigger: input.trigger,
-            triggerAt: input.triggerAt,
-            timeZone: input.timeZone,
-            title: input.title.trim(),
-            body: input.body,
-            deepLink: input.deepLink,
-            priority: input.priority,
-            status: "pending",
-            createdAt: now,
-            updatedAt: now,
-          })
-          .onConflictDoNothing()
-          .returning();
-
-        if (created) return ok(created);
-
-        // Una registrazione concorrente ha vinto: con lo stesso `requestId` è
-        // un replay, altrimenti il chiamante riprova.
-        const raced = await findRequest(conn, input.recipientId, input.requestId);
-        if (raced) return ok(raced);
-
-        return err({
-          code: "version_conflict",
-          message: "Richiesta di notifica concorrente sulla stessa dedupKey.",
-          retryable: true,
-        });
+        if (!pending) return ok(null);
+        return register(conn, input);
       });
+    },
+
+    /** Cancella la richiesta pendente della `dedupKey`; le notifiche attive restano. */
+    async cancelPending(
+      input: CancelPendingInput,
+      tx?: NotificationCommandDb,
+    ): Promise<Result<number>> {
+      const conn = tx ?? db;
+      const now = clock.now();
+      const cancelled = await conn
+        .update(scheduledNotification)
+        .set({
+          status: "cancelled",
+          cancelledAt: now,
+          resolutionReason: input.reason,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(scheduledNotification.recipientId, input.recipientId),
+            eq(scheduledNotification.dedupKey, input.dedupKey),
+            eq(scheduledNotification.status, "pending"),
+          ),
+        )
+        .returning({ id: scheduledNotification.id });
+
+      return ok(cancelled.length);
     },
 
     /**
@@ -310,22 +402,25 @@ export function createNotificationCommands({
       return runInTransaction(db, tx, async (conn) => {
         const now = clock.now();
 
-        const cancelled = await conn
-          .update(scheduledNotification)
-          .set({
-            status: "cancelled",
-            cancelledAt: now,
-            resolutionReason: input.reason,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(scheduledNotification.recipientId, input.recipientId),
-              scheduledKey(input.target),
-              eq(scheduledNotification.status, "pending"),
-            ),
-          )
-          .returning({ id: scheduledNotification.id });
+        const cancelled =
+          input.includePending === false
+            ? []
+            : await conn
+                .update(scheduledNotification)
+                .set({
+                  status: "cancelled",
+                  cancelledAt: now,
+                  resolutionReason: input.reason,
+                  updatedAt: now,
+                })
+                .where(
+                  and(
+                    eq(scheduledNotification.recipientId, input.recipientId),
+                    scheduledKey(input.target),
+                    eq(scheduledNotification.status, "pending"),
+                  ),
+                )
+                .returning({ id: scheduledNotification.id });
 
         const resolved = await conn
           .update(notification)

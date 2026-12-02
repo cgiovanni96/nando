@@ -1,3 +1,4 @@
+import { createTaskNotificationProducer } from "@nando/core";
 import { systemClock } from "@nando/kernel";
 import {
   assertOwner,
@@ -8,7 +9,7 @@ import {
   startJobRuntime,
 } from "@nando/platform";
 
-import { consumers } from "./consumers";
+import { createConsumers } from "./consumers";
 import { createNotificationDispatchJob, createNotificationRetentionJob } from "./notification-jobs";
 import { createWorkerNotificationModule } from "./notification-module";
 import { createSeriesWindowJob } from "./series-window";
@@ -53,11 +54,18 @@ async function main() {
     timeZone: config.OWNER_TIME_ZONE,
   });
 
+  // Producer di Tasks verso Notifications: usa solo la porta NotificationRequest.
+  const taskNotifications = createTaskNotificationProducer({
+    notifications: notifications.ports.requests,
+    recipientId: config.OWNER_USER_ID,
+    clock: systemClock,
+  });
+
   const runtime = await startJobRuntime({
     databaseUrl: config.DATABASE_URL,
     db,
     logger,
-    consumers,
+    consumers: createConsumers({ taskNotifications }),
     scheduledJobs: [
       createSeriesWindowJob({ tasks, logger }),
       createNotificationDispatchJob({ notifications, logger }),
