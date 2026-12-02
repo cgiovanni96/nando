@@ -77,6 +77,7 @@ export {
   toTaskOutboxRecord,
   type TaskCompleted,
   type TaskCompletionReverted,
+  type TaskDeleted,
   type TaskEvent,
   type TaskOccurrenceClosed,
   type TaskOccurrenceReopened,
@@ -85,7 +86,9 @@ export {
   type TaskOccurrenceScheduled,
   type TaskOutboxRecord,
   type TaskReminderChanged,
+  type TaskRestored,
   type TaskSeriesCancelled,
+  type TaskTitleChanged,
 } from "./task/events";
 export { SERIES_WINDOW_DAYS } from "./task/series";
 export {

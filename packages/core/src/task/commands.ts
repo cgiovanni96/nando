@@ -899,6 +899,16 @@ export function createTaskCommands({
           return err(versionConflict(latest?.version ?? current.version));
         }
 
+        // Il producer aggiorna il testo delle richieste ancora pendenti.
+        if (title !== current.title) {
+          await outbox.append(conn, {
+            type: "TaskTitleChanged",
+            taskId: input.taskId,
+            seriesId: current.seriesId,
+            occurredAt: now,
+          });
+        }
+
         if (scheduleChanged) {
           await conn
             .update(taskOccurrence)
@@ -1103,7 +1113,8 @@ export function createTaskCommands({
     /**
      * Deletion con grazia: scrive `deletedAt` e nasconde il task dalle viste.
      * Non elimina righe e non tocca l'occorrenza; il purge arriva con la
-     * retention (ADR-0011).
+     * retention (ADR-0011). `TaskDeleted` fa chiudere al producer le notifiche
+     * delle occorrenze aperte.
      */
     async delete(input: TaskIdInput, tx?: TaskCommandDb): Promise<Result<Task>> {
       const now = clock.now();
@@ -1130,6 +1141,13 @@ export function createTaskCommands({
           return err(versionConflict(latest?.version ?? current.version));
         }
 
+        await outbox.append(conn, {
+          type: "TaskDeleted",
+          taskId: input.taskId,
+          seriesId: current.seriesId,
+          occurredAt: now,
+        });
+
         const view = await findTaskIncludingDeleted(conn, input.taskId, current.occurrenceId);
         return view ? ok(view) : err(notFound());
       });
@@ -1138,7 +1156,8 @@ export function createTaskCommands({
     /**
      * Ripristino entro la finestra di grazia. Un task attivo è un no-op; uno
      * Space archiviato o cancellato impedisce il rientro, perché il task
-     * tornerebbe in una vista che non accetta scritture.
+     * tornerebbe in una vista che non accetta scritture. `TaskRestored` fa
+     * riregistrare al producer le notifiche delle occorrenze aperte.
      */
     async restore(input: TaskIdInput, tx?: TaskCommandDb): Promise<Result<Task>> {
       const now = clock.now();
@@ -1165,6 +1184,13 @@ export function createTaskCommands({
           const latest = await findTaskIncludingDeleted(conn, input.taskId);
           return err(versionConflict(latest?.version ?? current.version));
         }
+
+        await outbox.append(conn, {
+          type: "TaskRestored",
+          taskId: input.taskId,
+          seriesId: current.seriesId,
+          occurredAt: now,
+        });
 
         const view = await findTask(conn, input.taskId, current.occurrenceId);
         return view ? ok(view) : err(notFound());

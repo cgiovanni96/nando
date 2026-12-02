@@ -15,13 +15,15 @@ import {
   triggerRequestId,
   triggerText,
   type TaskTrigger,
+  type TaskTriggerKind,
 } from "./reminders";
 import type { Schedule } from "./schedule";
 import { task, taskOccurrence } from "./schema";
 
 /**
  * Eventi che il producer consuma: quelli delle occorrenze, il cambio di
- * promemoria del Task e il cambio dei default in NotificationSettings.
+ * promemoria, cestino, ripristino e titolo del Task e il cambio dei default in
+ * NotificationSettings.
  */
 export const TASK_NOTIFICATION_EVENT_TYPES = [
   "TaskOccurrenceScheduled",
@@ -30,6 +32,9 @@ export const TASK_NOTIFICATION_EVENT_TYPES = [
   "TaskOccurrenceClosed",
   "TaskOccurrenceRemoved",
   "TaskReminderChanged",
+  "TaskDeleted",
+  "TaskRestored",
+  "TaskTitleChanged",
   "NotificationSettingsChanged",
 ] as const;
 
@@ -62,6 +67,9 @@ type OccurrenceRow = {
 };
 
 const ACTIVE: TaskStatus[] = ["open", "in_progress"];
+
+/** Trigger che dipendono dal promemoria; l'overdue no. */
+const REMINDER_KINDS = ["dueSoon", "starts"] as const satisfies readonly TaskTriggerKind[];
 
 const occurrenceSelection = {
   occurrenceId: taskOccurrence.id,
@@ -215,7 +223,16 @@ export function createTaskNotificationProducer({
     rescheduled: boolean,
   ): Promise<void> {
     const row = await loadOccurrence(conn, occurrenceId);
-    if (!row) return;
+    if (row) await syncRow(conn, eventId, row, rescheduled);
+  }
+
+  async function syncRow(
+    conn: TaskCommandDb,
+    eventId: string,
+    row: OccurrenceRow,
+    rescheduled: boolean,
+  ): Promise<void> {
+    const occurrenceId = row.occurrenceId;
 
     if (row.deletedAt || !row.schedule || !ACTIVE.includes(row.status)) {
       const reason = row.schedule && !row.deletedAt ? closingReason(row.status) : "rescheduled";
@@ -258,17 +275,19 @@ export function createTaskNotificationProducer({
   }
 
   /**
-   * Riregistra i promemoria (dueSoon e starts) delle occorrenze aperte.
-   * `pendingOnly` tocca solo le richieste ancora pendenti: un cambio dei
-   * default non fa riarrivare un promemoria già scattato (ADR-0029). Un cambio
-   * del promemoria del Task registra anche quelli ancora futuri.
+   * Riregistra i trigger `kinds` delle occorrenze aperte, di solito i
+   * promemoria (dueSoon e starts). `pendingOnly` tocca solo le richieste
+   * ancora pendenti: un cambio dei default o del titolo non fa riarrivare una
+   * notifica già scattata (ADR-0029). Un cambio del promemoria del Task
+   * registra anche quelli ancora futuri.
    */
-  async function refreshReminders(
+  async function refreshTriggers(
     conn: TaskCommandDb,
     eventId: string,
     rows: readonly OccurrenceRow[],
-    pendingOnly: boolean,
+    options: { pendingOnly: boolean; kinds: readonly TaskTriggerKind[] },
   ): Promise<void> {
+    const { pendingOnly, kinds } = options;
     if (rows.length === 0) return;
 
     const defaults = await notifications.reminderDefaults(recipientId, conn);
@@ -285,7 +304,7 @@ export function createTaskNotificationProducer({
         now,
       });
 
-      for (const kind of ["dueSoon", "starts"] as const) {
+      for (const kind of kinds) {
         const dedupKey = triggerDedupKey(row.occurrenceId, kind);
         const trigger = triggers.find((candidate) => candidate.kind === kind);
 
@@ -308,10 +327,14 @@ export function createTaskNotificationProducer({
     }
   }
 
-  /** Occorrenze aperte e con Schedule, di un Task o dei Task in `default`. */
+  /**
+   * Occorrenze aperte e con Schedule, di un Task o dei Task in `default`. I
+   * Task nel cestino restano fuori, salvo `includeDeleted`.
+   */
   async function activeOccurrences(
     conn: TaskCommandDb,
     filter: { taskId: string } | { reminderMode: ReminderMode },
+    includeDeleted = false,
   ): Promise<OccurrenceRow[]> {
     const rows = await conn
       .select(occurrenceSelection)
@@ -322,7 +345,7 @@ export function createTaskNotificationProducer({
           "taskId" in filter
             ? eq(task.id, filter.taskId)
             : eq(task.reminderMode, filter.reminderMode),
-          isNull(task.deletedAt),
+          includeDeleted ? undefined : isNull(task.deletedAt),
           inArray(taskOccurrence.status, ACTIVE),
           scheduled,
         ),
@@ -362,14 +385,44 @@ export function createTaskNotificationProducer({
           const taskId = stringField(event.payload, "taskId");
           if (!taskId) return;
           const rows = await activeOccurrences(conn, { taskId });
-          await refreshReminders(conn, event.eventId, rows, false);
+          await refreshTriggers(conn, event.eventId, rows, {
+            pendingOnly: false,
+            kinds: REMINDER_KINDS,
+          });
+          return;
+        }
+
+        // Cestino e ripristino allineano le occorrenze aperte allo stato
+        // attuale del Task: nel cestino si chiudono con `cancelled`, fuori si
+        // riregistrano come alla nascita. Così l'ordine di consegna di un
+        // delete e di un restore ravvicinati non conta.
+        case "TaskDeleted":
+        case "TaskRestored": {
+          const taskId = stringField(event.payload, "taskId");
+          if (!taskId) return;
+          const rows = await activeOccurrences(conn, { taskId }, true);
+          for (const row of rows) await syncRow(conn, event.eventId, row, false);
+          return;
+        }
+
+        case "TaskTitleChanged": {
+          const taskId = stringField(event.payload, "taskId");
+          if (!taskId) return;
+          const rows = await activeOccurrences(conn, { taskId });
+          await refreshTriggers(conn, event.eventId, rows, {
+            pendingOnly: true,
+            kinds: TASK_TRIGGER_KINDS,
+          });
           return;
         }
 
         case "NotificationSettingsChanged": {
           if (stringField(event.payload, "userId") !== recipientId) return;
           const rows = await activeOccurrences(conn, { reminderMode: "default" });
-          await refreshReminders(conn, event.eventId, rows, true);
+          await refreshTriggers(conn, event.eventId, rows, {
+            pendingOnly: true,
+            kinds: REMINDER_KINDS,
+          });
           return;
         }
 
