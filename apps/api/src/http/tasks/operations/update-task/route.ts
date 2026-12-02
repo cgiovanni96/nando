@@ -38,8 +38,8 @@ export function createUpdateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
         "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
         "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
         "`not_found`. Su una serie un Schedule diverso da quello corrente restituisce 422 " +
-        "`domain_rule_violation`: l'orario di una serie si cambia con lo scope di modifica, " +
-        "che non esiste ancora. " +
+        "`domain_rule_violation`: l'orario di una serie si cambia con `reschedule`, che chiede " +
+        "lo scope. Titolo e Space valgono per tutta la serie e non lo chiedono. " +
         "Un `expectedVersion` superato restituisce 409 `version_conflict` con la versione " +
         "corrente in `details`; nessuna scrittura viene applicata. Lo stesso status 409 vale " +
         "per un `commandId` riusato con un payload diverso.",

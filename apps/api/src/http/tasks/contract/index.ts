@@ -91,6 +91,14 @@ export {
   type SetRecurrenceRequest,
 } from "@api/http/tasks/operations/set-recurrence/contract";
 export {
+  rescheduledTaskResponseExample,
+  rescheduleScopeSchema,
+  rescheduleTaskRequestExample,
+  rescheduleTaskRequestFactory,
+  rescheduleTaskRequestSchema,
+  type RescheduleTaskRequest,
+} from "@api/http/tasks/operations/reschedule-task/contract";
+export {
   removeRecurrenceRequestExample,
   removeRecurrenceRequestFactory,
   removeRecurrenceRequestSchema,

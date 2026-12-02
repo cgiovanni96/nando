@@ -14,6 +14,9 @@ import type { Schedule } from "./schedule";
  * - `TaskOccurrenceClosed`: al complete, skip e cancel, comprese le
  *   cancellazioni da rimozione della regola e da `cancelSeries`.
  * - `TaskOccurrenceReopened`: alla riapertura di un'occorrenza completata.
+ * - `TaskOccurrenceRemoved`: quando «Tutta la serie» o uno split tolgono
+ *   un'occorrenza futura non toccata: la regola non la genera più e la riga
+ *   sparisce (ADR-0029). Le richieste di notifica pendenti vanno cancellate.
  * - `TaskSeriesCancelled`: a `cancelSeries`, una volta per la serie.
  */
 export type TaskCompleted = {
@@ -64,6 +67,10 @@ export type TaskOccurrenceReopened = OccurrenceRef & {
   schedule: Schedule | null;
 };
 
+export type TaskOccurrenceRemoved = OccurrenceRef & {
+  type: "TaskOccurrenceRemoved";
+};
+
 export type TaskSeriesCancelled = {
   type: "TaskSeriesCancelled";
   taskId: string;
@@ -78,6 +85,7 @@ export type TaskEvent =
   | TaskOccurrenceRescheduled
   | TaskOccurrenceClosed
   | TaskOccurrenceReopened
+  | TaskOccurrenceRemoved
   | TaskSeriesCancelled;
 
 /** Record dell'outbox pronto per la scrittura, sulla stessa transazione. */

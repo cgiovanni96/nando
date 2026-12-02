@@ -1,10 +1,11 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 
-import { scheduleColumns, scheduleFromRow } from "./mapper";
+import { anchorFromRow, scheduleColumns, scheduleFromRow } from "./mapper";
 import type { TaskCommandDb, TaskEventOutbox } from "./ports";
 import { parseRecurrenceRule } from "./recurrence";
+import type { LocalDate } from "./schedule";
 import { task, taskOccurrence } from "./schema";
-import { planSeriesWindow } from "./series";
+import { planSeriesWindow, slotKey } from "./series";
 
 /** Dipendenze del materializer: identità nuove e outbox sulla stessa connessione. */
 export type MaterializeDeps = {
@@ -23,15 +24,47 @@ function nothing(): MaterializeResult {
 }
 
 /**
+ * Slot occupati dagli altri Task della stessa serie. Dopo uno split le
+ * occorrenze toccate restano al Task vecchio (ADR-0029): il Task nuovo non
+ * genera nei loro giorni, così la serie non mostra due segnali per lo stesso
+ * slot.
+ */
+export async function siblingSlots(
+  conn: TaskCommandDb,
+  input: { taskId: string; seriesId: string; timeZone: string },
+): Promise<Set<LocalDate>> {
+  const rows = await conn
+    .select({ recurrenceAt: taskOccurrence.recurrenceAt })
+    .from(taskOccurrence)
+    .innerJoin(task, eq(task.id, taskOccurrence.taskId))
+    .where(
+      and(
+        eq(task.seriesId, input.seriesId),
+        ne(task.id, input.taskId),
+        isNull(task.deletedAt),
+        isNotNull(taskOccurrence.recurrenceAt),
+      ),
+    );
+
+  const slots = new Set<LocalDate>();
+  for (const row of rows) {
+    if (row.recurrenceAt) slots.add(slotKey(row.recurrenceAt, input.timeZone));
+  }
+  return slots;
+}
+
+/**
  * Materializza la finestra della serie sulla connessione del chiamante: legge
- * task e occorrenze, pianifica con `planSeriesWindow` e inserisce le nuove.
+ * il Task con la sua ancora e gli slot occupati, pianifica con
+ * `planSeriesWindow` e inserisce le occorrenze nuove.
  *
- * È idempotente: l'inserimento ignora i conflitti su
- * `(task_id, recurrence_at)`, quindi una seconda esecuzione sulla stessa
- * finestra non crea nulla e non scrive eventi. È un no-op per un task senza
- * regola, cancellato o con la serie già finita. Gli eventi
- * `TaskOccurrenceScheduled` nascono solo per le righe davvero inserite e sulla
- * stessa `conn`, così aggregato e outbox committano insieme (ADR-0029).
+ * È idempotente: uno slot già occupato non genera, e l'inserimento ignora i
+ * conflitti su `(task_id, recurrence_at)`, quindi una seconda esecuzione sulla
+ * stessa finestra non crea nulla e non scrive eventi. È un no-op per un task
+ * senza regola o senza ancora, cancellato o con la serie già finita. Gli
+ * eventi `TaskOccurrenceScheduled` nascono solo per le righe davvero inserite
+ * e sulla stessa `conn`, così aggregato e outbox committano insieme
+ * (ADR-0029).
  *
  * Le regole sono validate alla scrittura: una regola salvata che non si
  * interpreta è un errore interno, non un esito del comando.
@@ -52,6 +85,11 @@ export async function materializeSeries(
       endedAt: task.endedAt,
       deletedAt: task.deletedAt,
       timeZone: task.timeZone,
+      anchorAllDay: task.anchorAllDay,
+      anchorStartDate: task.anchorStartDate,
+      anchorEndDate: task.anchorEndDate,
+      anchorStartAt: task.anchorStartAt,
+      anchorEndAt: task.anchorEndAt,
     })
     .from(task)
     .where(eq(task.id, taskId))
@@ -60,68 +98,31 @@ export async function materializeSeries(
 
   if (!current || current.deletedAt || current.endedAt || !current.recurrenceRule) return nothing();
 
-  const occurrences = await conn
-    .select({
-      id: taskOccurrence.id,
-      recurrenceAt: taskOccurrence.recurrenceAt,
-      allDay: taskOccurrence.allDay,
-      startDate: taskOccurrence.startDate,
-      endDate: taskOccurrence.endDate,
-      startAt: taskOccurrence.startAt,
-      endAt: taskOccurrence.endAt,
-    })
-    .from(taskOccurrence)
-    .where(eq(taskOccurrence.taskId, taskId));
-
-  // L'ancora è l'occorrenza con il `recurrenceAt` più piccolo: è quella da cui
-  // la regola conta e da cui il generatore ricava forma e ora.
-  let anchor: {
-    recurrenceAt: Date;
-    allDay: boolean;
-    startDate: string | null;
-    endDate: string | null;
-    startAt: Date | null;
-    endAt: Date | null;
-  } | null = null;
-
-  const existing = new Set<number>();
-  for (const occurrence of occurrences) {
-    const recurrenceAt = occurrence.recurrenceAt;
-    if (!recurrenceAt) continue;
-
-    existing.add(recurrenceAt.getTime());
-    if (anchor && anchor.recurrenceAt.getTime() <= recurrenceAt.getTime()) continue;
-
-    anchor = {
-      recurrenceAt,
-      allDay: occurrence.allDay,
-      startDate: occurrence.startDate,
-      endDate: occurrence.endDate,
-      startAt: occurrence.startAt,
-      endAt: occurrence.endAt,
-    };
-  }
-
+  // Senza ancora non c'è forma da replicare: la serie non ha nulla da
+  // materializzare.
+  const anchor = anchorFromRow(current);
   if (!anchor) return nothing();
-
-  const anchorSchedule = scheduleFromRow({
-    allDay: anchor.allDay,
-    startDate: anchor.startDate,
-    endDate: anchor.endDate,
-    startAt: anchor.startAt,
-    endAt: anchor.endAt,
-    timeZone: current.timeZone,
-  });
-  // Senza Schedule non c'è forma da replicare: la serie non ha nulla da
-  // materializzare finché l'occorrenza resta senza date.
-  if (!anchorSchedule) return nothing();
 
   const rule = parseRecurrenceRule(current.recurrenceRule);
   if (!rule.ok) {
     throw new Error(`La regola di ricorrenza salvata non è valida: ${rule.error.message}`);
   }
 
-  const plan = planSeriesWindow({ rule: rule.value, anchor: anchorSchedule, existing, now });
+  const occurrences = await conn
+    .select({ recurrenceAt: taskOccurrence.recurrenceAt })
+    .from(taskOccurrence)
+    .where(eq(taskOccurrence.taskId, taskId));
+
+  const existing = await siblingSlots(conn, {
+    taskId,
+    seriesId: current.seriesId,
+    timeZone: current.timeZone,
+  });
+  for (const occurrence of occurrences) {
+    if (occurrence.recurrenceAt) existing.add(slotKey(occurrence.recurrenceAt, current.timeZone));
+  }
+
+  const plan = planSeriesWindow({ rule: rule.value, anchor, existing, now });
 
   let created = 0;
 

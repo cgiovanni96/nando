@@ -78,6 +78,52 @@ export function scheduleColumns(schedule: Schedule | null) {
     : { allDay: false, startDate: null, endDate: null, startAt: schedule.from, endAt: schedule.to };
 }
 
+/** Colonne dell'ancora sul Task (NAS-165), o tutte nulle per un task una tantum. */
+export function anchorColumns(schedule: Schedule | null) {
+  if (!schedule) {
+    return {
+      anchorAllDay: null,
+      anchorStartDate: null,
+      anchorEndDate: null,
+      anchorStartAt: null,
+      anchorEndAt: null,
+    };
+  }
+
+  const columns = scheduleColumns(schedule);
+  return {
+    anchorAllDay: columns.allDay,
+    anchorStartDate: columns.startDate,
+    anchorEndDate: columns.endDate,
+    anchorStartAt: columns.startAt,
+    anchorEndAt: columns.endAt,
+  };
+}
+
+/** Riga del Task con le colonne dell'ancora. */
+export type AnchorColumnsRow = {
+  anchorAllDay: boolean | null;
+  anchorStartDate: string | null;
+  anchorEndDate: string | null;
+  anchorStartAt: Date | null;
+  anchorEndAt: Date | null;
+  timeZone: string;
+};
+
+/** Ricompone l'ancora della serie dalle colonne del Task; `null` se manca. */
+export function anchorFromRow(row: AnchorColumnsRow): Schedule | null {
+  if (row.anchorAllDay === null) return null;
+
+  return scheduleFromRow({
+    allDay: row.anchorAllDay,
+    startDate: row.anchorStartDate,
+    endDate: row.anchorEndDate,
+    startAt: row.anchorStartAt,
+    endAt: row.anchorEndAt,
+    timeZone: row.timeZone,
+  });
+}
+
 export function toTask(row: TaskViewRow): Task {
   return {
     id: row.id,

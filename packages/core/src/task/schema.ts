@@ -31,6 +31,15 @@ export const task = pgTable(
     recurrenceRule: text("recurrence_rule"),
     // Fine della serie: da qui la regola non genera altre occorrenze.
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // Ancora della regola (ADR-0029): lo Schedule da cui il generatore conta,
+    // con le colonne dell'occorrenza. Nulle per un task una tantum. Vive sul
+    // Task perché «Tutta la serie» la sposta senza riscrivere le occorrenze
+    // passate (NAS-165).
+    anchorAllDay: boolean("anchor_all_day"),
+    anchorStartDate: date("anchor_start_date", { mode: "string" }),
+    anchorEndDate: date("anchor_end_date", { mode: "string" }),
+    anchorStartAt: timestamp("anchor_start_at", { withTimezone: true }),
+    anchorEndAt: timestamp("anchor_end_at", { withTimezone: true }),
     // Timezone IANA del Task (ADR-0004): all-day e confini di giorno si
     // valutano qui. Alla creazione arriva da OWNER_TIME_ZONE.
     timeZone: text("time_zone").notNull(),
