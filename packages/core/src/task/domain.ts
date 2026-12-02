@@ -36,6 +36,44 @@ export const RESCHEDULE_SCOPES = ["occurrence", "series", "following"] as const;
 export type RescheduleScope = (typeof RESCHEDULE_SCOPES)[number];
 
 /**
+ * Promemoria del Task (ADR-0029): `default` usa gli offset di
+ * NotificationSettings, `custom` il proprio `reminderOffsetMinutes` (0 = al
+ * momento), `none` spegne dueSoon e starts. L'overdue resta sempre.
+ */
+export const REMINDER_MODES = ["default", "custom", "none"] as const;
+
+export type ReminderMode = (typeof REMINDER_MODES)[number];
+
+/** Offset massimo di un promemoria: una settimana, come i default. */
+export const MAX_TASK_REMINDER_OFFSET_MINUTES = 7 * 1440;
+
+/** `custom` richiede un offset intero fra 0 e una settimana; gli altri nessuno. */
+export function reminderViolation(
+  mode: ReminderMode,
+  offsetMinutes: number | null,
+): DomainError | null {
+  if (mode !== "custom") {
+    return offsetMinutes === null
+      ? null
+      : { code: "validation_error", message: "Solo un promemoria personalizzato ha un offset." };
+  }
+
+  if (
+    offsetMinutes === null ||
+    !Number.isInteger(offsetMinutes) ||
+    offsetMinutes < 0 ||
+    offsetMinutes > MAX_TASK_REMINDER_OFFSET_MINUTES
+  ) {
+    return {
+      code: "validation_error",
+      message: `L'offset del promemoria deve essere fra 0 e ${MAX_TASK_REMINDER_OFFSET_MINUTES} minuti.`,
+    };
+  }
+
+  return null;
+}
+
+/**
  * Vista piatta del task: titolo, Space e timezone vengono dalla definizione,
  * stato e Schedule dall'occorrenza. L'API espone un solo oggetto.
  */
@@ -54,6 +92,10 @@ export type Task = {
   schedule: Schedule | null;
   timeZone: string;
   spaceId: string | null;
+  /** Promemoria del Task: vale per tutte le occorrenze della serie. */
+  reminderMode: ReminderMode;
+  /** Solo con `custom`: minuti prima del riferimento, 0 = al momento. */
+  reminderOffsetMinutes: number | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;

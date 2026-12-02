@@ -22,6 +22,8 @@ const baseItem: AgendaItem = {
   seriesId: "0199a4c2-7a10-7000-8000-000000000301",
   recurrenceRule: null,
   endedAt: null,
+  reminderMode: "default",
+  reminderOffsetMinutes: null,
   title: "Comprare il pane",
   status: "open",
   schedule: { allDay: true, from: null, to: "2026-11-12", timeZone: TIME_ZONE },

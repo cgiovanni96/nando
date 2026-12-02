@@ -1,4 +1,9 @@
-import { TASK_STATUSES, TASK_TITLE_MAX_LENGTH } from "@nando/core";
+import {
+  MAX_TASK_REMINDER_OFFSET_MINUTES,
+  REMINDER_MODES,
+  TASK_STATUSES,
+  TASK_TITLE_MAX_LENGTH,
+} from "@nando/core";
 import { z } from "zod";
 
 import { successEnvelopeSchema, uuidV7Schema } from "@api/http/envelope";
@@ -70,6 +75,10 @@ export const taskDtoSchema = z.object({
   schedule: scheduleDtoSchema.nullable(),
   timeZone: z.string().min(1),
   spaceId: z.uuid().nullable(),
+  /** Promemoria del Task: `default`, `custom` con offset, `none` (solo overdue). */
+  reminderMode: z.enum(REMINDER_MODES),
+  /** Minuti prima del riferimento con `custom`, 0 = al momento; `null` altrimenti. */
+  reminderOffsetMinutes: z.number().int().min(0).max(MAX_TASK_REMINDER_OFFSET_MINUTES).nullable(),
   version: z.number().int().positive(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -118,6 +127,8 @@ export function taskDtoFactory(overrides: Partial<TaskDto> = {}): TaskDto {
     schedule: null,
     timeZone: EXAMPLE_TIME_ZONE,
     spaceId: null,
+    reminderMode: "default",
+    reminderOffsetMinutes: null,
     version: 1,
     createdAt: EXAMPLE_TIMESTAMP,
     updatedAt: EXAMPLE_TIMESTAMP,

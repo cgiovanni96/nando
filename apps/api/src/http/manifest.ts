@@ -34,6 +34,7 @@ export const contractRoutes = [
   { method: "POST", path: "/api/tasks/{taskId}/remove-recurrence" },
   { method: "POST", path: "/api/tasks/{taskId}/cancel-series" },
   { method: "POST", path: "/api/tasks/{taskId}/reschedule" },
+  { method: "POST", path: "/api/tasks/{taskId}/set-reminder" },
   { method: "GET", path: "/api/notifications" },
   { method: "GET", path: "/api/notifications/settings" },
   { method: "POST", path: "/api/notifications/settings" },

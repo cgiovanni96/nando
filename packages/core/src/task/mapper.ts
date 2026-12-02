@@ -24,6 +24,8 @@ export const taskViewColumns = {
   startAt: taskOccurrence.startAt,
   endAt: taskOccurrence.endAt,
   spaceId: task.spaceId,
+  reminderMode: task.reminderMode,
+  reminderOffsetMinutes: task.reminderOffsetMinutes,
   version: task.version,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
@@ -45,6 +47,8 @@ export type TaskViewRow = {
   startAt: Date | null;
   endAt: Date | null;
   spaceId: string | null;
+  reminderMode: Task["reminderMode"];
+  reminderOffsetMinutes: number | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -136,6 +140,8 @@ export function toTask(row: TaskViewRow): Task {
     schedule: scheduleFromRow(row),
     timeZone: row.timeZone,
     spaceId: row.spaceId,
+    reminderMode: row.reminderMode,
+    reminderOffsetMinutes: row.reminderOffsetMinutes,
     version: row.version,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

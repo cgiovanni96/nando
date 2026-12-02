@@ -22,7 +22,10 @@ export {
   BOARD_HORIZONS,
   BOARD_STATUSES,
   isTerminalStatus,
+  REMINDER_MODES,
   RESCHEDULE_SCOPES,
+  MAX_TASK_REMINDER_OFFSET_MINUTES,
+  reminderViolation,
   normalizeTaskTitle,
   reopenViolation,
   restorableUntil,
@@ -38,6 +41,7 @@ export {
   type BoardEntry,
   type BoardHorizon,
   type BoardStatus,
+  type ReminderMode,
   type RescheduleScope,
   type Task,
   type TaskHistoryEntry,
@@ -80,9 +84,28 @@ export {
   type TaskOccurrenceRescheduled,
   type TaskOccurrenceScheduled,
   type TaskOutboxRecord,
+  type TaskReminderChanged,
   type TaskSeriesCancelled,
 } from "./task/events";
 export { SERIES_WINDOW_DAYS } from "./task/series";
+export {
+  occurrenceTriggers,
+  overdueAt,
+  TASK_TRIGGER_KINDS,
+  triggerDedupKey,
+  triggerRequestId,
+  triggerText,
+  type ReminderSetting,
+  type TaskTrigger,
+  type TaskTriggerKind,
+} from "./task/reminders";
+export {
+  createTaskNotificationProducer,
+  TASK_NOTIFICATION_EVENT_TYPES,
+  type ProducerEvent,
+  type TaskNotificationProducer,
+  type TaskNotificationProducerDeps,
+} from "./task/notification-producer";
 export { createTaskModule, type TaskModule, type TaskModuleDeps } from "./task/module";
 export type { AgendaFilter, BoardFilter } from "./task/queries";
 export type {
@@ -151,6 +174,7 @@ export type {
   NotificationEventOutbox,
   NotificationRequestPort,
   NotificationTransaction,
+  CancelPendingInput,
   ResolveInput,
   ResolveResult,
 } from "./notification/ports";

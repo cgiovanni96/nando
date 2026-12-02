@@ -235,3 +235,32 @@ export async function rescheduleTask({
 export const rescheduleTaskMutationOptions = mutationOptions({
   mutationFn: rescheduleTask,
 });
+
+type SetReminderEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["set-reminder"]["$post"];
+
+/** Body del promemoria del task, dal contract della route. */
+export type SetReminderInput = InferRequestType<SetReminderEndpoint>["json"];
+
+/** Promemoria del task: vale per tutta la serie, quindi senza scope. */
+export async function setTaskReminder({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: SetReminderInput;
+}) {
+  const response = await browserApiClient.api.tasks[":taskId"]["set-reminder"].$post({
+    param: { taskId },
+    json: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, "Non è stato possibile salvare il promemoria.");
+  }
+
+  return response.json();
+}
+
+export const setTaskReminderMutationOptions = mutationOptions({
+  mutationFn: setTaskReminder,
+});

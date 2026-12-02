@@ -33,6 +33,18 @@ export type ResolveInput = {
   recipientId: string;
   target: ResolveTarget;
   reason: ResolutionReason;
+  /**
+   * `false` risolve solo le notifiche attive e lascia le richieste pendenti:
+   * serve a un reschedule, che chiude il segnale già arrivato e sostituisce la
+   * pendente con una richiesta nuova. Default `true`.
+   */
+  includePending?: boolean;
+};
+
+export type CancelPendingInput = {
+  recipientId: string;
+  dedupKey: string;
+  reason: ResolutionReason;
 };
 
 export type ResolveResult = {
@@ -66,6 +78,17 @@ export interface NotificationRequestPort {
    * le richieste pendenti e risolve le notifiche attive con `reason`.
    */
   resolve(input: ResolveInput, tx?: NotificationCommandDb): Promise<Result<ResolveResult>>;
+  /**
+   * Come `request`, ma solo se per la `dedupKey` c'è una richiesta pendente:
+   * altrimenti non scrive e restituisce `null`. Serve a riregistrare senza
+   * far scattare di nuovo una notifica già arrivata (ADR-0029).
+   */
+  replacePending(
+    input: NotificationRequestInput,
+    tx?: NotificationCommandDb,
+  ): Promise<Result<ScheduledNotification | null>>;
+  /** Cancella la richiesta pendente della `dedupKey`, senza toccare le notifiche attive. */
+  cancelPending(input: CancelPendingInput, tx?: NotificationCommandDb): Promise<Result<number>>;
   /** Offset di default del destinatario, per calcolare `triggerAt`. */
   reminderDefaults(recipientId: string, tx?: NotificationCommandDb): Promise<ReminderDefaults>;
 }

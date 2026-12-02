@@ -35,6 +35,8 @@ export function createNotificationModule({
   const requests: NotificationRequestPort = {
     request: (input, tx) => commands.request(input, tx),
     resolve: (input, tx) => commands.resolve(input, tx),
+    replacePending: (input, tx) => commands.replacePending(input, tx),
+    cancelPending: (input, tx) => commands.cancelPending(input, tx),
     reminderDefaults: (recipientId, tx) => queries.reminderDefaults(recipientId, tx),
   };
 

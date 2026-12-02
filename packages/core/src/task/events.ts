@@ -18,6 +18,8 @@ import type { Schedule } from "./schedule";
  *   un'occorrenza futura non toccata: la regola non la genera più e la riga
  *   sparisce (ADR-0029). Le richieste di notifica pendenti vanno cancellate.
  * - `TaskSeriesCancelled`: a `cancelSeries`, una volta per la serie.
+ * - `TaskReminderChanged`: il promemoria del Task è cambiato; il producer
+ *   riregistra dueSoon e starts delle sue occorrenze aperte (NAS-166).
  */
 export type TaskCompleted = {
   type: "TaskCompleted";
@@ -78,6 +80,13 @@ export type TaskSeriesCancelled = {
   occurredAt: Date;
 };
 
+export type TaskReminderChanged = {
+  type: "TaskReminderChanged";
+  taskId: string;
+  seriesId: string;
+  occurredAt: Date;
+};
+
 export type TaskEvent =
   | TaskCompleted
   | TaskCompletionReverted
@@ -86,7 +95,8 @@ export type TaskEvent =
   | TaskOccurrenceClosed
   | TaskOccurrenceReopened
   | TaskOccurrenceRemoved
-  | TaskSeriesCancelled;
+  | TaskSeriesCancelled
+  | TaskReminderChanged;
 
 /** Record dell'outbox pronto per la scrittura, sulla stessa transazione. */
 export type TaskOutboxRecord = {

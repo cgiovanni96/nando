@@ -65,10 +65,20 @@ export type NotificationRequestInput = {
   body: string;
   deepLink: string | null;
   priority: NotificationPriority;
+  /**
+   * Thread da chiudere quando questa richiesta scatta: le notifiche attive lì
+   * ricevono `resolvedAt` con motivo `superseded`. L'overdue di un'occorrenza
+   * chiude così il promemoria del thread `task:{occurrenceId}` (ADR-0029).
+   */
+  resolvesThreadKey?: string | null;
 };
 
-export type ScheduledNotification = Omit<NotificationRequestInput, "entityRef"> & {
+export type ScheduledNotification = Omit<
+  NotificationRequestInput,
+  "entityRef" | "resolvesThreadKey"
+> & {
   id: string;
+  resolvesThreadKey: string | null;
   entityType: string;
   entityId: string;
   status: ScheduledNotificationStatus;

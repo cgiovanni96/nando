@@ -29,6 +29,8 @@ export function toTaskDto(task: Task): TaskDto {
     schedule: task.schedule ? toScheduleDto(task.schedule) : null,
     timeZone: task.timeZone,
     spaceId: task.spaceId,
+    reminderMode: task.reminderMode,
+    reminderOffsetMinutes: task.reminderOffsetMinutes,
     version: task.version,
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),

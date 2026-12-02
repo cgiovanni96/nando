@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { space } from "../space/schema";
-import type { TaskStatus } from "./domain";
+import type { ReminderMode, TaskStatus } from "./domain";
 
 // Task e Space vivono entrambi in packages/core: la FK è intra-package
 // secondo ADR-0011. Il modulo Task non legge la tabella Space fuori da questa
@@ -43,6 +43,9 @@ export const task = pgTable(
     // Timezone IANA del Task (ADR-0004): all-day e confini di giorno si
     // valutano qui. Alla creazione arriva da OWNER_TIME_ZONE.
     timeZone: text("time_zone").notNull(),
+    // Promemoria (ADR-0029): `default`, `custom` con offset, `none`.
+    reminderMode: text("reminder_mode").$type<ReminderMode>().notNull().default("default"),
+    reminderOffsetMinutes: integer("reminder_offset_minutes"),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -52,6 +55,11 @@ export const task = pgTable(
     index("task_space_id_idx").on(table.spaceId),
     index("task_series_id_idx").on(table.seriesId),
     index("task_deleted_at_idx").on(table.deletedAt),
+    check(
+      "task_reminder_check",
+      sql`(${table.reminderMode} in ('default', 'none') and ${table.reminderOffsetMinutes} is null)
+        or (${table.reminderMode} = 'custom' and ${table.reminderOffsetMinutes} between 0 and 10080)`,
+    ),
   ],
 );
 
