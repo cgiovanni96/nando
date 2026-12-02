@@ -372,4 +372,72 @@ describe("producer di Tasks verso Notifications", () => {
     expect(skipped.every((row) => row.status === "cancelled")).toBe(true);
     expect(skipped.every((row) => row.resolutionReason === "skipped")).toBe(true);
   });
+
+  it("un task nel cestino non ha pendenti né notifiche attive", async () => {
+    const task = await createTask(minutes(120));
+    await drain();
+    await dispatchAt(minutes(95));
+    expect(await notificationsOf(task.occurrenceId)).toHaveLength(1);
+
+    unwrap(await tasks.commands.delete({ taskId: task.id }));
+    await drain();
+
+    expect(await pending(task.occurrenceId)).toHaveLength(0);
+    const [fired] = await notificationsOf(task.occurrenceId);
+    expect(fired?.resolutionReason).toBe("cancelled");
+
+    const page = await notifications.queries.listActive({
+      recipientId: TEST_OWNER_ID,
+      cursor: null,
+    });
+    expect(page.items.some((item) => item.entityId === task.occurrenceId)).toBe(false);
+
+    // Il dispatcher non fa scattare l'overdue di un task cancellato.
+    await dispatchAt(minutes(121));
+    expect(await notificationsOf(task.occurrenceId)).toHaveLength(1);
+  });
+
+  it("ripristinare il task riregistra le sue richieste", async () => {
+    const task = await createTask(minutes(120));
+    await drain();
+
+    unwrap(await tasks.commands.delete({ taskId: task.id }));
+    await drain();
+    expect(await pending(task.occurrenceId)).toHaveLength(0);
+
+    unwrap(await tasks.commands.restore({ taskId: task.id }));
+    await drain();
+
+    const rows = await pending(task.occurrenceId);
+    expect(rows.map((row) => row.trigger).toSorted()).toEqual(["task.dueSoon", "task.overdue"]);
+    expect(rows.find((row) => row.trigger === "task.dueSoon")?.triggerAt.toISOString()).toBe(
+      minutes(90).toISOString(),
+    );
+  });
+
+  it("cambiare il titolo aggiorna solo le richieste pendenti", async () => {
+    const task = await createTask(minutes(120));
+    await drain();
+    await dispatchAt(minutes(95));
+
+    unwrap(
+      await tasks.commands.update({
+        taskId: task.id,
+        expectedVersion: task.version,
+        title: "Pagare la bolletta",
+        spaceId: null,
+        schedule: { allDay: false, from: null, to: minutes(120).toISOString() },
+      }),
+    );
+    await drain();
+
+    const [overdue] = await pending(task.occurrenceId);
+    expect(overdue?.trigger).toBe("task.overdue");
+    expect(overdue?.title).toContain("Pagare la bolletta");
+
+    // Il promemoria già arrivato tiene il suo testo e non riparte.
+    const [fired] = await notificationsOf(task.occurrenceId);
+    expect(fired?.title).toContain("Pagare l'affitto");
+    expect(fired?.resolvedAt).toBeNull();
+  });
 });

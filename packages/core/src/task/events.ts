@@ -20,6 +20,12 @@ import type { Schedule } from "./schedule";
  * - `TaskSeriesCancelled`: a `cancelSeries`, una volta per la serie.
  * - `TaskReminderChanged`: il promemoria del Task è cambiato; il producer
  *   riregistra dueSoon e starts delle sue occorrenze aperte (NAS-166).
+ * - `TaskDeleted`: il Task è andato nel cestino; il producer chiude con
+ *   `cancelled` le notifiche delle sue occorrenze aperte (NAS-170).
+ * - `TaskRestored`: il Task è uscito dal cestino; il producer riregistra le
+ *   notifiche delle occorrenze aperte come alla loro nascita (NAS-170).
+ * - `TaskTitleChanged`: il titolo del Task è cambiato; il producer aggiorna il
+ *   testo delle sole richieste ancora pendenti (NAS-170).
  */
 export type TaskCompleted = {
   type: "TaskCompleted";
@@ -87,6 +93,19 @@ export type TaskReminderChanged = {
   occurredAt: Date;
 };
 
+/** Riferimento comune agli eventi che riguardano tutto il Task. */
+type TaskRef = {
+  taskId: string;
+  seriesId: string;
+  occurredAt: Date;
+};
+
+export type TaskDeleted = TaskRef & { type: "TaskDeleted" };
+
+export type TaskRestored = TaskRef & { type: "TaskRestored" };
+
+export type TaskTitleChanged = TaskRef & { type: "TaskTitleChanged" };
+
 export type TaskEvent =
   | TaskCompleted
   | TaskCompletionReverted
@@ -96,7 +115,10 @@ export type TaskEvent =
   | TaskOccurrenceReopened
   | TaskOccurrenceRemoved
   | TaskSeriesCancelled
-  | TaskReminderChanged;
+  | TaskReminderChanged
+  | TaskDeleted
+  | TaskRestored
+  | TaskTitleChanged;
 
 /** Record dell'outbox pronto per la scrittura, sulla stessa transazione. */
 export type TaskOutboxRecord = {
