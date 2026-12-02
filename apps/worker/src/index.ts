@@ -1,3 +1,4 @@
+import { systemClock } from "@nando/kernel";
 import {
   assertOwner,
   createDatabase,
@@ -8,6 +9,8 @@ import {
 } from "@nando/platform";
 
 import { consumers } from "./consumers";
+import { createSeriesWindowJob } from "./series-window";
+import { createWorkerTaskModule } from "./task-module";
 
 export const WORKER_MODULE = "worker" as const;
 
@@ -34,11 +37,20 @@ async function main() {
     throw error;
   }
 
+  // Il worker scrive il dominio solo attraverso i comandi del core: qui
+  // costruisce i moduli e passa i comandi ai job pianificati.
+  const tasks = createWorkerTaskModule({
+    db,
+    clock: systemClock,
+    timeZone: config.OWNER_TIME_ZONE,
+  });
+
   const runtime = await startJobRuntime({
     databaseUrl: config.DATABASE_URL,
     db,
     logger,
     consumers,
+    scheduledJobs: [createSeriesWindowJob({ tasks, logger })],
   }).catch(async (error: unknown) => {
     await close();
     throw error;

@@ -29,11 +29,12 @@ function errorMessage(error: unknown): string {
 
 /**
  * Avvia il runtime dei job: relay dell'outbox, consegna ai consumer, dead
- * letter e ritenzione giornaliera. È l'unico punto del package che conosce
- * pg-boss; i singoli passi restano funzioni pure testabili senza coda.
+ * letter, job pianificati e ritenzione giornaliera. È l'unico punto del package
+ * che conosce pg-boss; i singoli passi restano funzioni pure testabili senza
+ * coda.
  */
 export async function startJobRuntime(options: JobRuntimeOptions): Promise<JobRuntime> {
-  const { databaseUrl, db, logger, consumers } = options;
+  const { databaseUrl, db, logger, consumers, scheduledJobs = [] } = options;
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const retryDelaySeconds = options.retryDelaySeconds ?? DEFAULT_RETRY_DELAY_SECONDS;
   const relayIntervalMs = options.relayIntervalMs ?? DEFAULT_RELAY_INTERVAL_MS;
@@ -75,6 +76,31 @@ export async function startJobRuntime(options: JobRuntimeOptions): Promise<JobRu
     await boss.work<DeliveryJob>(consumerQueue(consumer.name), async (jobs) => {
       for (const job of jobs) {
         await deliverEvent({ db, consumer, event: job.data.event, logger });
+      }
+    });
+  }
+
+  // Un job pianificato è una coda con il suo cron: `run` è l'unico codice di
+  // dominio che gira qui, e un errore fa fallire il job così pg-boss lo
+  // riprova. Il log italiano lascia traccia prima del rilancio.
+  for (const job of scheduledJobs) {
+    await boss.createQueue(job.name, {
+      retryLimit: maxAttempts - 1,
+      retryDelay: retryDelaySeconds,
+      retryBackoff: true,
+      deleteAfterSeconds: CONSUMER_RETENTION_SECONDS,
+    });
+    await boss.schedule(job.name, job.cron);
+
+    await boss.work(job.name, async () => {
+      try {
+        await job.run();
+      } catch (error) {
+        logger.error(
+          { job: job.name, error: errorMessage(error) },
+          "Job pianificato fallito: pg-boss lo riproverà.",
+        );
+        throw error;
       }
     });
   }

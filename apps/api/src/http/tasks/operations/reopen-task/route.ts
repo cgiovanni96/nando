@@ -33,7 +33,10 @@ export function createReopenTaskRoute(deps: ApiDeps, tasks: TaskModule) {
         "Comando idempotente: una Rectification annulla l'ultimo completamento e " +
         "l'occorrenza torna a `to` (`open` di default, oppure `in_progress`). Il completamento " +
         "resta nello storico. Riaprire verso lo stato già corrente restituisce lo stesso " +
-        "risultato; un task saltato o cancellato restituisce 422.",
+        "risultato; un task saltato o cancellato restituisce 422. " +
+        "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
+        "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
+        "`not_found`.",
       requestBody: jsonRequestBody(reopenTaskRequestSchema, reopenTaskRequestExample),
       responses: {
         200: jsonResponse(
@@ -55,10 +58,21 @@ export function createReopenTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       return commandResponse(c, deps, {
         commandName: "task.reopen",
         commandId: payload.commandId,
-        payload: { taskId, to: payload.to },
+        payload: {
+          taskId,
+          to: payload.to,
+          ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
+        },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
-          const result = await tasks.commands.reopen({ taskId, to: payload.to }, tx);
+          const result = await tasks.commands.reopen(
+            {
+              taskId,
+              to: payload.to,
+              ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
+            },
+            tx,
+          );
           const reopened = unwrapResult(result);
 
           return toTaskDto(reopened);

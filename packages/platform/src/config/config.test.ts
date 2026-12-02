@@ -81,13 +81,24 @@ describe("parseApiConfig", () => {
 });
 
 describe("parseWorkerConfig", () => {
-  it("parses only the worker keys", () => {
+  it("parses the worker keys, with Europe/Rome as the owner time zone", () => {
     expect(parseWorkerConfig(validEnv)).toEqual({
       NODE_ENV: "test",
       DATABASE_URL: validEnv.DATABASE_URL,
       OWNER_USER_ID: validEnv.OWNER_USER_ID,
+      OWNER_TIME_ZONE: "Europe/Rome",
       LOG_LEVEL: "warn",
     });
+  });
+
+  it("keeps an explicit owner time zone", () => {
+    expect(parseWorkerConfig({ ...validEnv, OWNER_TIME_ZONE: "UTC" }).OWNER_TIME_ZONE).toBe("UTC");
+  });
+
+  it("rejects an owner time zone that is not IANA", () => {
+    expect(() => parseWorkerConfig({ ...validEnv, OWNER_TIME_ZONE: "Europa/Roma" })).toThrow(
+      /OWNER_TIME_ZONE/,
+    );
   });
 });
 

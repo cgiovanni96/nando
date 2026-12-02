@@ -4,9 +4,14 @@ import { describeRoute } from "hono-openapi";
 
 import { HttpError } from "@api/http/errors";
 import { jsonResponse } from "@api/http/openapi";
-import { notFoundResponse, queryErrorResponses, validateParam } from "@api/http/route-support";
+import {
+  notFoundResponse,
+  queryErrorResponses,
+  validateParam,
+  validateQuery,
+} from "@api/http/route-support";
 import type { ApiEnv } from "@api/http/types";
-import { taskIdParamsSchema } from "@api/http/tasks/contract/shared";
+import { occurrenceQuerySchema, taskIdParamsSchema } from "@api/http/tasks/contract/shared";
 import { toTaskHistoryDto } from "@api/http/tasks/mapper";
 import { taskHistoryResponseExample, taskHistoryResponseSchema } from "./contract";
 
@@ -21,7 +26,9 @@ export function createTaskHistoryRoute(tasks: TaskModule) {
       description:
         "Query senza effetti: completamenti, riaperture e chiusura per skip o cancel " +
         "dell'occorrenza, dal più recente. Le riaperture sono rettifiche: il completamento " +
-        "annullato resta nell'elenco. Risponde 404 `not_found` se il task non esiste.",
+        "annullato resta nell'elenco. `occurrenceId` sceglie l'occorrenza: senza, la prima " +
+        "aperta e, se non ce n'è, la più recente. Un task o un'occorrenza inesistente " +
+        "restituisce 404 `not_found`.",
       responses: {
         200: jsonResponse(
           "Storico del task.",
@@ -29,13 +36,15 @@ export function createTaskHistoryRoute(tasks: TaskModule) {
           taskHistoryResponseExample,
         ),
         ...queryErrorResponses,
-        404: notFoundResponse("Task inesistente."),
+        404: notFoundResponse("Task o occorrenza inesistente."),
       },
     }),
     validateParam(path, taskIdParamsSchema),
+    validateQuery(path, occurrenceQuerySchema),
     async (c) => {
       const { taskId } = c.req.valid("param");
-      const history = await tasks.queries.history(taskId);
+      const query = c.req.valid("query");
+      const history = await tasks.queries.history(taskId, query.occurrenceId);
 
       if (!history) {
         throw new HttpError(404, "not_found", "Task non trovato.");

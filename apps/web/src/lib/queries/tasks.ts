@@ -38,7 +38,10 @@ export const deletedTasksQueryOptions = queryOptions({
 });
 
 async function fetchTask(taskId: string): Promise<TaskDetail> {
-  const response = await browserApiClient.api.tasks[":taskId"].$get({ param: { taskId } });
+  const response = await browserApiClient.api.tasks[":taskId"].$get({
+    param: { taskId },
+    query: {},
+  });
 
   if (!response.ok) {
     throw await toApiError(response, "Non è stato possibile caricare il task.");
@@ -71,6 +74,7 @@ export type TaskHistoryEntry = TaskHistoryResponse["data"]["items"][number];
 async function fetchTaskHistory(taskId: string): Promise<TaskHistoryEntry[]> {
   const response = await browserApiClient.api.tasks[":taskId"].history.$get({
     param: { taskId },
+    query: {},
   });
 
   if (!response.ok) {

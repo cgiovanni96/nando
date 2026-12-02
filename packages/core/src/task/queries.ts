@@ -79,29 +79,30 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
     /**
      * Lettura per id: dentro la finestra di grazia il task resta interrogabile,
      * con `deletedAt` valorizzato. Le viste usano invece `list`, che lo esclude.
+     * Restituisce un'occorrenza: quella di `occurrenceId`; senza, la più antica
+     * tra `open` e `in_progress` per `recurrenceAt` e poi id e, se non ce n'è
+     * nessuna aperta, la più recente (la regola di `findTask`).
      */
-    async get(taskId: string): Promise<Task | null> {
-      return findTaskIncludingDeleted(db, taskId);
+    async get(taskId: string, occurrenceId?: string): Promise<Task | null> {
+      return findTaskIncludingDeleted(db, taskId, occurrenceId);
     },
 
     /**
      * Storico dell'occorrenza, dal più recente: completamenti, riaperture
      * (rettifiche) e chiusura per skip o cancel. Niente si cancella: una
      * riapertura si aggiunge accanto al completamento che annulla.
-     * `null` se il task non esiste.
+     * Legge l'occorrenza scelta da `get` e nulla di quanto appartiene alle
+     * altre. `null` se il task o l'occorrenza non esiste.
      */
-    async history(taskId: string): Promise<TaskHistoryEntry[] | null> {
-      const [occurrence] = await db
-        .select({
-          id: taskOccurrence.id,
-          status: taskOccurrence.status,
-          closedAt: taskOccurrence.closedAt,
-        })
-        .from(taskOccurrence)
-        .where(eq(taskOccurrence.taskId, taskId))
-        .limit(1);
-
+    async history(taskId: string, occurrenceId?: string): Promise<TaskHistoryEntry[] | null> {
+      const occurrence = await findTaskIncludingDeleted(db, taskId, occurrenceId);
       if (!occurrence) return null;
+
+      const [closure] = await db
+        .select({ closedAt: taskOccurrence.closedAt })
+        .from(taskOccurrence)
+        .where(eq(taskOccurrence.id, occurrence.occurrenceId))
+        .limit(1);
 
       const rows = await db
         .select({
@@ -111,7 +112,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         })
         .from(taskCompletion)
         .leftJoin(taskRectification, eq(taskRectification.completionId, taskCompletion.id))
-        .where(eq(taskCompletion.occurrenceId, occurrence.id));
+        .where(eq(taskCompletion.occurrenceId, occurrence.occurrenceId));
 
       const entries: TaskHistoryEntry[] = rows.flatMap((row) => {
         const completed: TaskHistoryEntry = { kind: "completed", at: row.occurredAt };
@@ -122,14 +123,20 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
 
       if (
         (occurrence.status === "skipped" || occurrence.status === "cancelled") &&
-        occurrence.closedAt
+        closure?.closedAt
       ) {
-        entries.push({ kind: occurrence.status, at: occurrence.closedAt });
+        entries.push({ kind: occurrence.status, at: closure.closedAt });
       }
 
       return entries.sort((a, b) => b.at.getTime() - a.at.getTime());
     },
 
+    /**
+     * Elenco dei task: un elemento per occorrenza, non per task, così una serie
+     * mostra ciascuna delle sue. `state: "deleted"` tiene solo i task in
+     * finestra di grazia, quello attivo li esclude; gli altri filtri valgono
+     * sull'occorrenza. Cursore keyset sull'id dell'occorrenza, discendente.
+     */
     async list(
       filter: ListTasksFilter = {},
     ): Promise<{ items: Task[]; nextCursor: string | null }> {
@@ -162,7 +169,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         const cursorId = decodeIdCursor(filter.cursor);
 
         if (cursorId) {
-          conditions.push(lt(task.id, cursorId));
+          conditions.push(lt(taskOccurrence.id, cursorId));
         }
       }
 
@@ -171,7 +178,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         .from(task)
         .innerJoin(taskOccurrence, eq(taskOccurrence.taskId, task.id))
         .where(and(...conditions))
-        .orderBy(desc(task.id))
+        .orderBy(desc(taskOccurrence.id))
         .limit(limit + 1);
 
       const hasMore = rows.length > limit;
@@ -180,7 +187,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
 
       return {
         items: items.map(toTask),
-        nextCursor: hasMore && last ? encodeCursor({ id: last.id }) : null,
+        nextCursor: hasMore && last ? encodeCursor({ id: last.occurrenceId }) : null,
       };
     },
 
@@ -189,7 +196,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
      * locali, più quelle scadute ora se richiesto. Di default solo le occorrenze
      * attive; con `includeClosed` anche le chiuse. L'estensione per scadenza
      * vale solo per le occorrenze attive. Ogni giorno si valuta nella timezone
-     * del Task; l'ordine è per id, come `list`.
+     * del Task; l'ordine è per id dell'occorrenza, come `list`.
      */
     async agenda(
       filter: AgendaFilter,
@@ -224,7 +231,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         const cursorId = decodeIdCursor(filter.cursor);
 
         if (cursorId) {
-          conditions.push(gt(task.id, cursorId));
+          conditions.push(gt(taskOccurrence.id, cursorId));
         }
       }
 
@@ -233,7 +240,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         .from(task)
         .innerJoin(taskOccurrence, eq(taskOccurrence.taskId, task.id))
         .where(and(...conditions))
-        .orderBy(asc(task.id))
+        .orderBy(asc(taskOccurrence.id))
         .limit(limit + 1);
 
       const hasMore = rows.length > limit;
@@ -245,18 +252,20 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
 
       return {
         items,
-        nextCursor: hasMore && last ? encodeCursor({ id: last.id }) : null,
+        nextCursor: hasMore && last ? encodeCursor({ id: last.occurrenceId }) : null,
       };
     },
 
     /**
-     * Una colonna della board per volta: i task di uno stato (`open`,
-     * `in_progress` o `completed`), filtrati per Space e orizzonte di scadenza.
-     * Gli aperti sono ordinati per giorno locale di scadenza (`dueKey`), i
-     * completati per completamento più recente e limitati agli ultimi
-     * `BOARD_DONE_DAYS` giorni. Un orizzonte attivo nasconde i task senza data e
-     * quelli che scadono dopo il giorno locale oggi + (orizzonte − 1); le
-     * occorrenze scadute restano. Cursore keyset opaco, ignorato se invalido.
+     * Una colonna della board per volta: un'occorrenza per elemento, presa dai
+     * task di uno stato (`open`, `in_progress` o `completed`), filtrati per
+     * Space e orizzonte di scadenza. Gli aperti sono ordinati per giorno locale
+     * di scadenza (`dueKey`), i completati per completamento più recente e
+     * limitati agli ultimi `BOARD_DONE_DAYS` giorni; a parità di chiave rompe
+     * l'id dell'occorrenza. Un orizzonte attivo nasconde le occorrenze senza
+     * data e quelle che scadono dopo il giorno locale oggi + (orizzonte − 1); le
+     * occorrenze scadute restano. Cursore keyset opaco sull'id dell'occorrenza,
+     * ignorato se invalido.
      */
     async board(filter: BoardFilter): Promise<{ items: BoardEntry[]; nextCursor: string | null }> {
       const now = clock.now();
@@ -301,13 +310,13 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         if (cursor) {
           if (filter.status === "completed") {
             conditions.push(
-              sql`(${completedAt} < ${cursor.key}::timestamptz or (${completedAt} = ${cursor.key}::timestamptz and ${task.id} > ${cursor.id}))`,
+              sql`(${completedAt} < ${cursor.key}::timestamptz or (${completedAt} = ${cursor.key}::timestamptz and ${taskOccurrence.id} > ${cursor.id}))`,
             );
           } else if (cursor.key === null) {
-            conditions.push(sql`${dueKey} is null and ${task.id} > ${cursor.id}`);
+            conditions.push(sql`${dueKey} is null and ${taskOccurrence.id} > ${cursor.id}`);
           } else {
             conditions.push(
-              sql`(${dueKey} > ${cursor.key}::timestamptz or (${dueKey} = ${cursor.key}::timestamptz and ${task.id} > ${cursor.id}) or ${dueKey} is null)`,
+              sql`(${dueKey} > ${cursor.key}::timestamptz or (${dueKey} = ${cursor.key}::timestamptz and ${taskOccurrence.id} > ${cursor.id}) or ${dueKey} is null)`,
             );
           }
         }
@@ -315,8 +324,8 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
 
       const order =
         filter.status === "completed"
-          ? [desc(completedAt), asc(task.id)]
-          : [sql`${dueKey} asc nulls last`, asc(task.id)];
+          ? [desc(completedAt), asc(taskOccurrence.id)]
+          : [sql`${dueKey} asc nulls last`, asc(taskOccurrence.id)];
 
       const rows = await db
         .select({
@@ -352,7 +361,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         const key = filter.status === "completed" ? last.completedAt : last.dueKey;
         nextCursor = encodeBoardCursor({
           key: key === null ? null : new Date(key).toISOString(),
-          id: last.id,
+          id: last.occurrenceId,
         });
       }
 

@@ -32,7 +32,10 @@ export function createStartTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       description:
         "Comando di intento idempotente: porta l'occorrenza da `open` a `in_progress` " +
         "(«In corso», ADR-0028). Non crea un Completion. Iniziare un task già in corso " +
-        "restituisce lo stesso risultato; uno stato terminale restituisce 422.",
+        "restituisce lo stesso risultato; uno stato terminale restituisce 422. " +
+        "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
+        "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
+        "`not_found`.",
       requestBody: jsonRequestBody(startTaskRequestSchema, startTaskRequestExample),
       responses: {
         200: jsonResponse(
@@ -54,10 +57,16 @@ export function createStartTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       return commandResponse(c, deps, {
         commandName: "task.start",
         commandId: payload.commandId,
-        payload: { taskId },
+        payload: {
+          taskId,
+          ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
+        },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
-          const result = await tasks.commands.start({ taskId }, tx);
+          const result = await tasks.commands.start(
+            { taskId, ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}) },
+            tx,
+          );
           const started = unwrapResult(result);
 
           return toTaskDto(started);

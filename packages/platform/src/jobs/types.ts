@@ -26,11 +26,23 @@ export type EventConsumer = {
   handle: (event: OutboxEnvelope, tx: CommandTransaction) => Promise<void>;
 };
 
+/**
+ * Job pianificato dal composition root: `name` è anche il nome della coda,
+ * `cron` l'orario in cui pg-boss lo invia.
+ */
+export type ScheduledJob = {
+  name: string;
+  cron: string;
+  run: () => Promise<void>;
+};
+
 export type JobRuntimeOptions = {
   databaseUrl: string;
   db: Database;
   logger: Logger;
   consumers: readonly EventConsumer[];
+  /** Job pianificati con il loro cron; default nessuno. */
+  scheduledJobs?: readonly ScheduledJob[];
   /** Consegne per consumer prima della dead letter; default 5. */
   maxAttempts?: number;
   /** Ritardo iniziale in secondi, con backoff esponenziale; default 30. */

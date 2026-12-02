@@ -6,9 +6,12 @@ import { successEnvelopeSchema, uuidV7Schema } from "@api/http/envelope";
 export const EXAMPLE_COMMAND_ID = "0199a4c2-7a10-7000-8000-000000000001";
 export const EXAMPLE_TASK_ID = "0199a4c2-7a10-7000-8000-000000000301";
 export const EXAMPLE_TASK_SPACE_ID = "0199a4c2-7a10-7000-8000-000000000401";
+export const EXAMPLE_OCCURRENCE_ID = "0199a4c2-7a10-7000-8000-000000000501";
 export const EXAMPLE_TIMESTAMP = "2026-11-12T09:00:00.000Z";
 export const EXAMPLE_DUE_AT = "2026-11-12T18:00:00.000Z";
 export const EXAMPLE_TIME_ZONE = "Europe/Rome";
+/** RRULE d'esempio: ogni lunedì e mercoledì. */
+export const EXAMPLE_RECURRENCE_RULE = "FREQ=WEEKLY;BYDAY=MO,WE";
 
 export const taskStatusSchema = z.enum(TASK_STATUSES);
 export const taskTitleSchema = z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH);
@@ -54,6 +57,14 @@ export const exampleSchedule: ScheduleDto = scheduleDtoSchema.parse({
 
 export const taskDtoSchema = z.object({
   id: z.uuid(),
+  /** Occorrenza indirizzata dai comandi e dalle viste. */
+  occurrenceId: z.uuid(),
+  /** Serie di appartenenza: `id` del Task alla creazione. */
+  seriesId: z.uuid(),
+  /** RRULE serializzata; `null` per un task una tantum. */
+  recurrenceRule: z.string().min(1).nullable(),
+  /** Fine della serie; `null` finché la regola è attiva. */
+  endedAt: z.iso.datetime().nullable(),
   title: z.string().min(1),
   status: taskStatusSchema,
   schedule: scheduleDtoSchema.nullable(),
@@ -74,14 +85,34 @@ export const taskCommandRequestSchema = z.object({
   commandId: uuidV7Schema,
 });
 
+/**
+ * Comando che indirizza una singola occorrenza: come `taskCommandRequestSchema`
+ * più `occurrenceId`. `taskCommandRequestSchema` resta senza: move, delete e
+ * restore non scelgono un'occorrenza.
+ */
+export const occurrenceCommandRequestSchema = taskCommandRequestSchema.extend({
+  /** Occorrenza indirizzata; obbligatoria su una serie. */
+  occurrenceId: z.uuid().optional(),
+});
+
+/** Query delle letture che possono indirizzare una singola occorrenza. */
+export const occurrenceQuerySchema = z.object({
+  occurrenceId: z.uuid().optional(),
+});
+
 export const taskResponseSchema = successEnvelopeSchema(taskDtoSchema);
 
 export type TaskDto = z.infer<typeof taskDtoSchema>;
 export type TaskCommandRequest = z.infer<typeof taskCommandRequestSchema>;
+export type OccurrenceCommandRequest = z.infer<typeof occurrenceCommandRequestSchema>;
 
 export function taskDtoFactory(overrides: Partial<TaskDto> = {}): TaskDto {
   return taskDtoSchema.parse({
     id: EXAMPLE_TASK_ID,
+    occurrenceId: EXAMPLE_OCCURRENCE_ID,
+    seriesId: EXAMPLE_TASK_ID,
+    recurrenceRule: null,
+    endedAt: null,
     title: "Comprare il pane",
     status: "open",
     schedule: null,
@@ -106,6 +137,18 @@ export function taskCommandRequestFactory(
 }
 
 export const taskCommandRequestExample = taskCommandRequestFactory();
+
+export function occurrenceCommandRequestFactory(
+  overrides: Partial<OccurrenceCommandRequest> = {},
+): OccurrenceCommandRequest {
+  return occurrenceCommandRequestSchema.parse({
+    commandId: EXAMPLE_COMMAND_ID,
+    occurrenceId: EXAMPLE_OCCURRENCE_ID,
+    ...overrides,
+  });
+}
+
+export const occurrenceCommandRequestExample = occurrenceCommandRequestFactory();
 
 export const taskResponseExample = taskResponseSchema.parse({
   ok: true,

@@ -13,6 +13,8 @@ import {
 
 export const updateTaskRequestSchema = z.object({
   commandId: uuidV7Schema,
+  /** Occorrenza da modificare; obbligatoria su una serie. */
+  occurrenceId: z.uuid().optional(),
   expectedVersion: z.number().int().positive(),
   title: taskTitleSchema,
   spaceId: z.uuid().nullable(),

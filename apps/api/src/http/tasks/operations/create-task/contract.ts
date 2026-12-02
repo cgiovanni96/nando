@@ -12,6 +12,8 @@ export const createTaskRequestSchema = z.object({
   title: taskTitleSchema,
   spaceId: z.uuid().nullable(),
   schedule: scheduleInputSchema.nullable(),
+  /** RRULE serializzata: con uno Schedule il task diventa una serie. */
+  recurrenceRule: z.string().min(1).nullable().default(null),
 });
 
 export type CreateTaskRequest = z.infer<typeof createTaskRequestSchema>;
@@ -24,6 +26,7 @@ export function createTaskRequestFactory(
     title: "Comprare il pane",
     spaceId: null,
     schedule: null,
+    recurrenceRule: null,
     ...overrides,
   });
 }

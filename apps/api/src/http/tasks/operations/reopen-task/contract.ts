@@ -9,6 +9,8 @@ import {
 
 export const reopenTaskRequestSchema = z.object({
   commandId: uuidV7Schema,
+  /** Occorrenza da riaprire; obbligatoria su una serie. */
+  occurrenceId: z.uuid().optional(),
   /** Stato in cui torna l'occorrenza; default `open`. */
   to: z.enum(["open", "in_progress"]).default("open"),
 });

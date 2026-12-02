@@ -32,7 +32,10 @@ export function createMarkTodoTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       description:
         "Comando di intento idempotente: riporta l'occorrenza da `in_progress` a `open`. " +
         "È un cambio dello stato di lavoro: nessun Completion e nessuna rettifica. Un task " +
-        "già da fare restituisce lo stesso risultato; uno stato terminale restituisce 422.",
+        "già da fare restituisce lo stesso risultato; uno stato terminale restituisce 422. " +
+        "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
+        "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
+        "`not_found`.",
       requestBody: jsonRequestBody(markTodoTaskRequestSchema, markTodoTaskRequestExample),
       responses: {
         200: jsonResponse(
@@ -54,10 +57,16 @@ export function createMarkTodoTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       return commandResponse(c, deps, {
         commandName: "task.markTodo",
         commandId: payload.commandId,
-        payload: { taskId },
+        payload: {
+          taskId,
+          ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
+        },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
-          const result = await tasks.commands.markTodo({ taskId }, tx);
+          const result = await tasks.commands.markTodo(
+            { taskId, ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}) },
+            tx,
+          );
           const todo = unwrapResult(result);
 
           return toTaskDto(todo);

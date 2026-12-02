@@ -18,10 +18,12 @@ afterAll(async () => {
 
 type OutboxPayload = {
   taskId: string;
+  seriesId?: string;
   occurrenceId: string;
-  completionId: string;
-  activityId: string;
+  completionId?: string;
+  activityId?: string;
   rectificationId?: string;
+  status?: string;
   occurredAt: string;
 };
 
@@ -70,6 +72,17 @@ async function rectificationRow(completionId: string): Promise<{ id: string } | 
   return [...result][0];
 }
 
+function typeOf(rows: OutboxRow[], type: string): OutboxRow {
+  const row = rows.find((candidate) => candidate.type === type);
+
+  if (!row) throw new Error(`Evento ${type} assente.`);
+  return row;
+}
+
+function types(rows: OutboxRow[]): string[] {
+  return rows.map((row) => row.type).sort();
+}
+
 async function command(
   taskId: string,
   action: "complete" | "start" | "skip",
@@ -95,17 +108,23 @@ async function reopenTask(taskId: string): Promise<void> {
 }
 
 describe("task outbox", () => {
-  it("completing a task leaves one pending TaskCompleted row", async () => {
+  it("completing a task writes TaskCompleted and TaskOccurrenceClosed", async () => {
     const task = await createTask({ title: "Evento di completamento" });
 
     await command(task.id, "complete");
 
     const rows = await outboxRows(task.id);
-    expect(rows).toHaveLength(1);
+    expect(types(rows)).toEqual(["TaskCompleted", "TaskOccurrenceClosed"]);
 
-    const [row] = rows;
-    expect(row).toMatchObject({
-      type: "TaskCompleted",
+    const completed = typeOf(rows, "TaskCompleted");
+    const closed = typeOf(rows, "TaskOccurrenceClosed");
+
+    expect(completed).toMatchObject({
+      aggregate_type: "task",
+      aggregate_id: task.id,
+      status: "pending",
+    });
+    expect(closed).toMatchObject({
       aggregate_type: "task",
       aggregate_id: task.id,
       status: "pending",
@@ -113,11 +132,17 @@ describe("task outbox", () => {
 
     const completion = await completionRow(task.id);
     expect(completion).toBeDefined();
-    expect(row?.payload).toMatchObject({
+    expect(completed.payload).toMatchObject({
       taskId: task.id,
       occurrenceId: completion?.occurrence_id,
       completionId: completion?.id,
       activityId: completion?.activity_id,
+    });
+    expect(closed.payload).toMatchObject({
+      taskId: task.id,
+      seriesId: task.id,
+      occurrenceId: completion?.occurrence_id,
+      status: "completed",
     });
 
     const history = await get(`/api/tasks/${task.id}/history`);
@@ -128,42 +153,52 @@ describe("task outbox", () => {
     ]);
   });
 
-  it("replaying the same complete command leaves one row", async () => {
+  it("replaying the same complete command leaves the same two rows", async () => {
     const task = await createTask({ title: "Replay del comando" });
     const commandId = newId();
 
     await command(task.id, "complete", commandId);
     await command(task.id, "complete", commandId);
 
-    expect(await outboxRows(task.id)).toHaveLength(1);
+    expect(types(await outboxRows(task.id))).toEqual(["TaskCompleted", "TaskOccurrenceClosed"]);
   });
 
-  it("reopening writes TaskCompletionReverted for the reverted completion", async () => {
+  it("reopening writes TaskCompletionReverted and TaskOccurrenceReopened", async () => {
     const task = await createTask({ title: "Rettifica con evento" });
 
     await command(task.id, "complete");
     await reopenTask(task.id);
 
     const rows = await outboxRows(task.id);
-    expect(rows).toHaveLength(2);
+    expect(types(rows)).toEqual([
+      "TaskCompleted",
+      "TaskCompletionReverted",
+      "TaskOccurrenceClosed",
+      "TaskOccurrenceReopened",
+    ]);
 
-    const completed = rows[0];
-    const reverted = rows[1];
-    expect(completed?.type).toBe("TaskCompleted");
+    const completed = typeOf(rows, "TaskCompleted");
+    const reverted = typeOf(rows, "TaskCompletionReverted");
+    const reopened = typeOf(rows, "TaskOccurrenceReopened");
+
     expect(reverted).toMatchObject({
-      type: "TaskCompletionReverted",
       aggregate_type: "task",
       aggregate_id: task.id,
       status: "pending",
     });
-    expect(reverted?.payload.completionId).toBe(completed?.payload.completionId);
+    expect(reverted.payload.completionId).toBe(completed.payload.completionId);
+    expect(reopened.payload).toMatchObject({
+      taskId: task.id,
+      seriesId: task.id,
+      occurrenceId: completed.payload.occurrenceId,
+      status: "open",
+    });
 
-    if (!reverted) throw new Error("Evento di rettifica assente.");
-    const rectification = await rectificationRow(reverted.payload.completionId);
+    const rectification = await rectificationRow(reverted.payload.completionId ?? "");
     expect(rectification?.id).toBe(reverted.payload.rectificationId);
   });
 
-  it("start and skip write no outbox rows", async () => {
+  it("start writes no event and skip writes one TaskOccurrenceClosed", async () => {
     const started = await createTask({ title: "Solo in corso" });
     const skipped = await createTask({ title: "Solo saltato" });
 
@@ -171,7 +206,14 @@ describe("task outbox", () => {
     await command(skipped.id, "skip");
 
     expect(await outboxRows(started.id)).toHaveLength(0);
-    expect(await outboxRows(skipped.id)).toHaveLength(0);
+
+    const rows = await outboxRows(skipped.id);
+    expect(types(rows)).toEqual(["TaskOccurrenceClosed"]);
+    expect(rows[0]?.payload).toMatchObject({
+      taskId: skipped.id,
+      seriesId: skipped.id,
+      status: "skipped",
+    });
   });
 
   it("a failing transaction leaves no outbox row and keeps the occurrence open", async () => {

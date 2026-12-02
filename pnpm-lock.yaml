@@ -169,6 +169,12 @@ importers:
 
   apps/worker:
     dependencies:
+      '@nando/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@nando/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@nando/platform':
         specifier: workspace:*
         version: link:../../packages/platform

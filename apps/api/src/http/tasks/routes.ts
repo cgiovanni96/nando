@@ -17,6 +17,9 @@ import { createMarkTodoTaskRoute } from "./operations/mark-todo-task/route";
 import { createReopenTaskRoute } from "./operations/reopen-task/route";
 import { createStartTaskRoute } from "./operations/start-task/route";
 import { createTaskHistoryRoute } from "./operations/task-history/route";
+import { createSetRecurrenceRoute } from "./operations/set-recurrence/route";
+import { createRemoveRecurrenceRoute } from "./operations/remove-recurrence/route";
+import { createCancelSeriesRoute } from "./operations/cancel-series/route";
 
 /**
  * Composizione del route group `tasks`.
@@ -43,5 +46,8 @@ export function createTaskRoutes(deps: ApiDeps, tasks: TaskModule) {
     .route("/", createSkipTaskRoute(deps, tasks))
     .route("/", createCancelTaskRoute(deps, tasks))
     .route("/", createDeleteTaskRoute(deps, tasks))
-    .route("/", createRestoreTaskRoute(deps, tasks));
+    .route("/", createRestoreTaskRoute(deps, tasks))
+    .route("/", createSetRecurrenceRoute(deps, tasks))
+    .route("/", createRemoveRecurrenceRoute(deps, tasks))
+    .route("/", createCancelSeriesRoute(deps, tasks));
 }

@@ -24,6 +24,13 @@ export const task = pgTable(
     id: uuid("id").primaryKey(),
     title: text("title").notNull(),
     spaceId: uuid("space_id").references(() => space.id, { onDelete: "restrict" }),
+    // Serie (ADR-0029): è l'id alla creazione e resta lo stesso dopo uno
+    // split (NAS-165).
+    seriesId: uuid("series_id").notNull(),
+    // RRULE serializzata: null = task una tantum, senza serie.
+    recurrenceRule: text("recurrence_rule"),
+    // Fine della serie: da qui la regola non genera altre occorrenze.
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     // Timezone IANA del Task (ADR-0004): all-day e confini di giorno si
     // valutano qui. Alla creazione arriva da OWNER_TIME_ZONE.
     timeZone: text("time_zone").notNull(),
@@ -34,6 +41,7 @@ export const task = pgTable(
   },
   (table) => [
     index("task_space_id_idx").on(table.spaceId),
+    index("task_series_id_idx").on(table.seriesId),
     index("task_deleted_at_idx").on(table.deletedAt),
   ],
 );
@@ -46,6 +54,11 @@ export const taskOccurrence = pgTable(
       .notNull()
       .references(() => task.id, { onDelete: "restrict" }),
     status: text("status").$type<TaskStatus>().notNull().default("open"),
+    // Istante generato dalla regola (ADR-0029): non cambia quando
+    // l'occorrenza diventa un'eccezione.
+    recurrenceAt: timestamp("recurrence_at", { withTimezone: true }),
+    // Eccezione alla regola: divergenza dalla serie, la scrive NAS-165.
+    isException: boolean("is_exception").notNull().default(false),
     // Schedule (ADR-0004): date locali se all-day, istanti altrimenti; mai
     // misti. Tutte nulle = occorrenza senza Schedule (Inbox/backlog).
     allDay: boolean("all_day").notNull().default(false),
@@ -64,6 +77,7 @@ export const taskOccurrence = pgTable(
   (table) => [
     index("task_occurrence_task_id_idx").on(table.taskId),
     index("task_occurrence_status_idx").on(table.status),
+    uniqueIndex("task_occurrence_task_recurrence_idx").on(table.taskId, table.recurrenceAt),
     check(
       "task_occurrence_status_check",
       sql`${table.status} in ('open', 'in_progress', 'completed', 'skipped', 'cancelled')`,

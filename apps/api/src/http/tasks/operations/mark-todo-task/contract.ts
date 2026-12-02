@@ -1,12 +1,12 @@
 import {
-  taskCommandRequestExample,
-  taskCommandRequestSchema,
+  occurrenceCommandRequestExample,
+  occurrenceCommandRequestSchema,
   taskDtoFactory,
   taskResponseSchema,
 } from "@api/http/tasks/contract/shared";
 
-export const markTodoTaskRequestSchema = taskCommandRequestSchema;
-export const markTodoTaskRequestExample = taskCommandRequestExample;
+export const markTodoTaskRequestSchema = occurrenceCommandRequestSchema;
+export const markTodoTaskRequestExample = occurrenceCommandRequestExample;
 
 export const markedTodoTaskResponseExample = taskResponseSchema.parse({
   ok: true,

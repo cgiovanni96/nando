@@ -20,6 +20,10 @@ export function toScheduleDto(schedule: Schedule): ScheduleDto {
 export function toTaskDto(task: Task): TaskDto {
   return {
     id: task.id,
+    occurrenceId: task.occurrenceId,
+    seriesId: task.seriesId,
+    recurrenceRule: task.recurrenceRule,
+    endedAt: task.endedAt?.toISOString() ?? null,
     title: task.title,
     status: task.status,
     schedule: task.schedule ? toScheduleDto(task.schedule) : null,
