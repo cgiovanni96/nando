@@ -9,6 +9,8 @@ import {
 } from "@nando/platform";
 
 import { consumers } from "./consumers";
+import { createNotificationDispatchJob, createNotificationRetentionJob } from "./notification-jobs";
+import { createWorkerNotificationModule } from "./notification-module";
 import { createSeriesWindowJob } from "./series-window";
 import { createWorkerTaskModule } from "./task-module";
 
@@ -45,12 +47,22 @@ async function main() {
     timeZone: config.OWNER_TIME_ZONE,
   });
 
+  const notifications = createWorkerNotificationModule({
+    db,
+    clock: systemClock,
+    timeZone: config.OWNER_TIME_ZONE,
+  });
+
   const runtime = await startJobRuntime({
     databaseUrl: config.DATABASE_URL,
     db,
     logger,
     consumers,
-    scheduledJobs: [createSeriesWindowJob({ tasks, logger })],
+    scheduledJobs: [
+      createSeriesWindowJob({ tasks, logger }),
+      createNotificationDispatchJob({ notifications, logger }),
+      createNotificationRetentionJob({ notifications, logger }),
+    ],
   }).catch(async (error: unknown) => {
     await close();
     throw error;

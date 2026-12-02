@@ -33,6 +33,12 @@ export const contractRoutes = [
   { method: "POST", path: "/api/tasks/{taskId}/set-recurrence" },
   { method: "POST", path: "/api/tasks/{taskId}/remove-recurrence" },
   { method: "POST", path: "/api/tasks/{taskId}/cancel-series" },
+  { method: "GET", path: "/api/notifications" },
+  { method: "GET", path: "/api/notifications/settings" },
+  { method: "POST", path: "/api/notifications/settings" },
+  { method: "POST", path: "/api/notifications/read-all" },
+  { method: "POST", path: "/api/notifications/{notificationId}/read" },
+  { method: "POST", path: "/api/notifications/{notificationId}/dismiss" },
 ] as const;
 
 export type ContractRoute = (typeof contractRoutes)[number];
