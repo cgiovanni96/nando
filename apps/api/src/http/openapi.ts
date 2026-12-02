@@ -40,6 +40,10 @@ export const openApiOptions = {
         name: "tasks",
         description: "Task core: titolo, stato, scadenza e Space.",
       },
+      {
+        name: "notifications",
+        description: "Centro notifiche in-app e offset di default dei promemoria.",
+      },
     ],
   },
   defaultValidationErrorResponse: false,

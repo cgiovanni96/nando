@@ -1,8 +1,11 @@
 import {
+  createNotificationModule,
   createSpaceModule,
   createTaskModule,
+  toNotificationOutboxRecord,
   toTaskOutboxRecord,
   type InboxSource,
+  type NotificationEventOutbox,
   type TaskEventOutbox,
 } from "@nando/core";
 import { newId, systemClock } from "@nando/kernel";
@@ -17,6 +20,7 @@ import { createAgendaRoutes } from "./agenda/routes";
 import { createBoardRoutes } from "./board/routes";
 import { createHealthRoutes } from "./health";
 import { createInboxRoutes } from "./inbox/routes";
+import { createNotificationRoutes } from "./notifications/routes";
 import { requestId } from "./middleware/request-id";
 import { requestLogging } from "./middleware/request-logging";
 import { openApiOptions } from "./openapi";
@@ -46,6 +50,14 @@ export function createTaskEventOutbox(): TaskEventOutbox {
   return {
     append: (conn, event) =>
       appendOutbox(conn, { eventId: newId(), version: 1, ...toTaskOutboxRecord(event) }),
+  };
+}
+
+/** Adapter della porta `NotificationEventOutbox`, con il mapper condiviso del core. */
+export function createNotificationEventOutbox(): NotificationEventOutbox {
+  return {
+    append: (conn, event) =>
+      appendOutbox(conn, { eventId: newId(), version: 1, ...toNotificationOutboxRecord(event) }),
   };
 }
 
@@ -83,13 +95,22 @@ export function createContractApp(deps: ApiDeps) {
     listUnassigned: (query) => tasks.queries.listUnassigned(query),
   });
 
+  const notifications = createNotificationModule({
+    db: deps.db,
+    clock: systemClock,
+    ids: newId,
+    outbox: createNotificationEventOutbox(),
+    defaultTimeZone: deps.config.OWNER_TIME_ZONE,
+  });
+
   return new Hono<ApiEnv>()
     .route("/", createSystemRoutes(deps))
     .route("/", createSpaceRoutes(deps, spaces))
     .route("/", createInboxRoutes(deps, spaces))
     .route("/", createTaskRoutes(deps, tasks))
     .route("/", createAgendaRoutes(deps, tasks))
-    .route("/", createBoardRoutes(deps, tasks));
+    .route("/", createBoardRoutes(deps, tasks))
+    .route("/", createNotificationRoutes(deps, notifications));
 }
 
 /** App completa del processo api: richieste, errori, health, contratto e docs. */

@@ -97,6 +97,68 @@ export {
   type TaskOccurrenceRow,
   type TaskRow,
 } from "./task/schema";
+export {
+  ALL_DAY_REFERENCE_TIME,
+  DEFAULT_ALL_DAY_OFFSET_MINUTES,
+  DEFAULT_TIMED_OFFSET_MINUTES,
+  isActive,
+  MAX_REMINDER_OFFSET_MINUTES,
+  NOTIFICATION_BODY_MAX_LENGTH,
+  NOTIFICATION_KEY_MAX_LENGTH,
+  NOTIFICATION_PRIORITIES,
+  NOTIFICATION_RETENTION_DAYS,
+  NOTIFICATION_SOURCES,
+  NOTIFICATION_TITLE_MAX_LENGTH,
+  RESOLUTION_REASONS,
+  SCHEDULED_NOTIFICATION_STATUSES,
+  type EntityRef,
+  type Notification,
+  type NotificationPriority,
+  type NotificationRequestInput,
+  type NotificationSettings,
+  type NotificationSettingsUpdate,
+  type NotificationSource,
+  type ReminderDefaults,
+  type ResolutionReason,
+  type ResolveTarget,
+  type ScheduledNotification,
+  type ScheduledNotificationStatus,
+} from "./notification/domain";
+export {
+  toNotificationOutboxRecord,
+  type NotificationEvent,
+  type NotificationOutboxRecord,
+  type NotificationSettingsChanged,
+} from "./notification/events";
+export {
+  DISPATCH_BATCH_SIZE,
+  type DispatchResult,
+  type NotificationRef,
+  type PurgeResult,
+} from "./notification/commands";
+export type { ActiveNotificationsFilter, ActiveNotificationsPage } from "./notification/queries";
+export {
+  createNotificationModule,
+  type NotificationModule,
+  type NotificationModuleDeps,
+} from "./notification/module";
+export type {
+  NotificationCommandDb,
+  NotificationDatabase,
+  NotificationEventOutbox,
+  NotificationRequestPort,
+  NotificationTransaction,
+  ResolveInput,
+  ResolveResult,
+} from "./notification/ports";
+export {
+  notification,
+  notificationSettings,
+  scheduledNotification,
+  type NotificationRow,
+  type NotificationSettingsRow,
+  type ScheduledNotificationRow,
+} from "./notification/schema";
 
-// Il core arriva con M1: Space e Task.
+// Il core arriva con M1: Space e Task; M3 aggiunge Notifications.
 export const CORE_MODULE = "core" as const;

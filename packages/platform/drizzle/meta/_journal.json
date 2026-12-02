@@ -71,6 +71,13 @@
       "when": 1796139528962,
       "tag": "0009_spotty_chronomancer",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796207552504,
+      "tag": "0010_dusty_vulcan",
+      "breakpoints": true
     }
   ]
 }
