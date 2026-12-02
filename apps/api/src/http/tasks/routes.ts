@@ -20,6 +20,7 @@ import { createTaskHistoryRoute } from "./operations/task-history/route";
 import { createSetRecurrenceRoute } from "./operations/set-recurrence/route";
 import { createRemoveRecurrenceRoute } from "./operations/remove-recurrence/route";
 import { createCancelSeriesRoute } from "./operations/cancel-series/route";
+import { createRescheduleTaskRoute } from "./operations/reschedule-task/route";
 
 /**
  * Composizione del route group `tasks`.
@@ -48,6 +49,7 @@ export function createTaskRoutes(deps: ApiDeps, tasks: TaskModule) {
     .route("/", createDeleteTaskRoute(deps, tasks))
     .route("/", createRestoreTaskRoute(deps, tasks))
     .route("/", createSetRecurrenceRoute(deps, tasks))
+    .route("/", createRescheduleTaskRoute(deps, tasks))
     .route("/", createRemoveRecurrenceRoute(deps, tasks))
     .route("/", createCancelSeriesRoute(deps, tasks));
 }

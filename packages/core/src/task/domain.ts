@@ -28,6 +28,14 @@ export const TASK_STATUS_TARGETS = {
 export type TaskStatusCommand = keyof typeof TASK_STATUS_TARGETS;
 
 /**
+ * Scope di modifica di una serie (ADR-0029): `occurrence` è «Solo questa»,
+ * `series` «Tutta la serie», `following` «Questa e le future» (Split).
+ */
+export const RESCHEDULE_SCOPES = ["occurrence", "series", "following"] as const;
+
+export type RescheduleScope = (typeof RESCHEDULE_SCOPES)[number];
+
+/**
  * Vista piatta del task: titolo, Space e timezone vengono dalla definizione,
  * stato e Schedule dall'occorrenza. L'API espone un solo oggetto.
  */

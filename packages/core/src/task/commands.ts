@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Clock, DomainError, Result } from "@nando/kernel";
 import { err, ok } from "@nando/kernel";
 
@@ -10,18 +10,37 @@ import {
   TASK_STATUS_TARGETS,
   titleViolation,
   transitionViolation,
+  type RescheduleScope,
   type Task,
   type TaskStatus,
 } from "./domain";
-import { materializeSeries } from "./materialize";
-import { findTask, findTaskIncludingDeleted, scheduleColumns, scheduleFromRow } from "./mapper";
+import { materializeSeries, siblingSlots } from "./materialize";
+import {
+  anchorColumns,
+  anchorFromRow,
+  findTask,
+  findTaskIncludingDeleted,
+  scheduleColumns,
+  scheduleFromRow,
+} from "./mapper";
 import type { TaskCommandDb, TaskDatabase, TaskEventOutbox, TaskSpacePort } from "./ports";
 import { parseRecurrenceRule, serializeRecurrenceRule, type RecurrenceRule } from "./recurrence";
 import { buildSchedule, type Schedule, type ScheduleInput } from "./schedule";
 import {
+  continuationRule,
+  isFirstOccurrence,
+  isTouched,
   occurrenceInstant,
   occurrencesToCancelOnRuleRemoval,
   occurrencesToCancelOnSeriesCancel,
+  occurrencesToRemoveOnSplit,
+  planRegeneration,
+  redefineSeries,
+  scheduleKey,
+  slotKey,
+  untilBefore,
+  type RegenerationRow,
+  type SeriesDefinition,
 } from "./series";
 import { task, taskCompletion, taskOccurrence, taskRectification } from "./schema";
 
@@ -70,10 +89,26 @@ export type SetRecurrenceInput = {
   recurrenceRule: string;
 };
 
+/**
+ * Modifica dello Schedule o della regola di una serie con lo scope esplicito
+ * (ADR-0029): «Solo questa», «Tutta la serie» o «Questa e le future».
+ */
+export type RescheduleInput = {
+  taskId: string;
+  occurrenceId: string;
+  expectedVersion: number;
+  scope: RescheduleScope;
+  /** Schedule nuovo dell'occorrenza indicata. */
+  schedule: ScheduleInput;
+  /** Regola nuova; `null` tiene quella della serie. */
+  recurrenceRule: string | null;
+};
+
 /** Occorrenza letta insieme ai dati del Task che la contengono. */
 type OccurrenceRecord = {
   id: string;
   status: TaskStatus;
+  isException: boolean;
   activityId: string | null;
   recurrenceAt: Date | null;
   closedAt: Date | null;
@@ -111,6 +146,7 @@ type TransitionOptions = {
 const occurrenceColumns = {
   id: taskOccurrence.id,
   status: taskOccurrence.status,
+  isException: taskOccurrence.isException,
   activityId: taskOccurrence.activityId,
   recurrenceAt: taskOccurrence.recurrenceAt,
   closedAt: taskOccurrence.closedAt,
@@ -144,14 +180,6 @@ function versionConflict(currentVersion: number): DomainError {
  */
 function occurrenceRequired(): DomainError {
   return { code: "validation_error", message: "Indica l'occorrenza." };
-}
-
-function scheduleKey(schedule: Schedule | null): string {
-  if (!schedule) return "none";
-
-  const from = schedule.from instanceof Date ? schedule.from.toISOString() : schedule.from;
-  const to = schedule.to instanceof Date ? schedule.to.toISOString() : schedule.to;
-  return [schedule.allDay, from, to, schedule.timeZone].join("|");
 }
 
 function sameSchedule(left: Schedule | null, right: Schedule | null): boolean {
@@ -203,6 +231,7 @@ async function loadOccurrences(conn: TaskCommandDb, taskId: string): Promise<Occ
     rows: rows.map((row) => ({
       id: row.id,
       status: row.status,
+      isException: row.isException,
       activityId: row.activityId,
       recurrenceAt: row.recurrenceAt,
       closedAt: row.closedAt,
@@ -218,12 +247,19 @@ async function loadOccurrences(conn: TaskCommandDb, taskId: string): Promise<Occ
 
 /** Task letto con lock di riga: i comandi di serie serializzano sulla riga del Task. */
 type LockedTask = {
+  title: string;
   seriesId: string;
   recurrenceRule: string | null;
   endedAt: Date | null;
   spaceId: string | null;
+  timeZone: string;
   version: number;
   deletedAt: Date | null;
+  anchorAllDay: boolean | null;
+  anchorStartDate: string | null;
+  anchorEndDate: string | null;
+  anchorStartAt: Date | null;
+  anchorEndAt: Date | null;
 };
 
 /**
@@ -234,12 +270,19 @@ type LockedTask = {
 async function lockTask(conn: TaskCommandDb, taskId: string): Promise<LockedTask | null> {
   const [row] = await conn
     .select({
+      title: task.title,
       seriesId: task.seriesId,
       recurrenceRule: task.recurrenceRule,
       endedAt: task.endedAt,
       spaceId: task.spaceId,
+      timeZone: task.timeZone,
       version: task.version,
       deletedAt: task.deletedAt,
+      anchorAllDay: task.anchorAllDay,
+      anchorStartDate: task.anchorStartDate,
+      anchorEndDate: task.anchorEndDate,
+      anchorStartAt: task.anchorStartAt,
+      anchorEndAt: task.anchorEndAt,
     })
     .from(task)
     .where(eq(task.id, taskId))
@@ -264,6 +307,56 @@ function resolveOccurrence(set: OccurrenceSet, occurrenceId?: string): Result<Oc
   const [only] = set.rows;
   return only ? ok(only) : err(notFound());
 }
+
+function ruleViolation(message: string): DomainError {
+  return { code: "domain_rule_violation", message };
+}
+
+/** Regola salvata: validata alla scrittura, quindi un errore qui è interno. */
+function storedRule(text: string): RecurrenceRule {
+  const parsed = parseRecurrenceRule(text);
+  if (!parsed.ok) {
+    throw new Error(`La regola di ricorrenza salvata non è valida: ${parsed.error.message}`);
+  }
+  return parsed.value;
+}
+
+/** Occorrenze del task con storia: almeno un Completion, anche rettificato. */
+async function occurrencesWithHistory(conn: TaskCommandDb, taskId: string): Promise<Set<string>> {
+  const rows = await conn
+    .selectDistinct({ id: taskCompletion.occurrenceId })
+    .from(taskCompletion)
+    .innerJoin(taskOccurrence, eq(taskOccurrence.id, taskCompletion.occurrenceId))
+    .where(eq(taskOccurrence.taskId, taskId));
+
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Le occorrenze come le leggono rigenerazione e split, con il predicato «toccata». */
+function regenerationRows(set: OccurrenceSet, history: ReadonlySet<string>): RegenerationRow[] {
+  return set.rows.map((row) => ({
+    id: row.id,
+    recurrenceAt: row.recurrenceAt,
+    touched: isTouched({
+      isException: row.isException,
+      status: row.status,
+      hasHistory: history.has(row.id),
+    }),
+    schedule: scheduleFromRow(row),
+  }));
+}
+
+/** Tutto ciò che un comando con scope legge prima di scrivere. */
+type RescheduleContext = {
+  input: RescheduleInput;
+  locked: LockedTask;
+  set: OccurrenceSet;
+  edited: OccurrenceRecord;
+  next: Schedule;
+  requested: RecurrenceRule | null;
+  current: SeriesDefinition;
+  now: Date;
+};
 
 export function createTaskCommands({
   db,
@@ -343,6 +436,303 @@ export function createTaskCommands({
     });
   }
 
+  /**
+   * Toglie occorrenze non toccate che la regola non genera più: la riga
+   * sparisce, perché non porta fatti (ADR-0029), e un evento per ciascuna
+   * permette a Notifications di cancellare le richieste pendenti.
+   */
+  async function removeOccurrences(
+    conn: TaskCommandDb,
+    ref: { taskId: string; seriesId: string },
+    occurrenceIds: readonly string[],
+    now: Date,
+  ): Promise<void> {
+    if (occurrenceIds.length === 0) return;
+
+    await conn.delete(taskOccurrence).where(inArray(taskOccurrence.id, [...occurrenceIds]));
+
+    for (const occurrenceId of occurrenceIds) {
+      await outbox.append(conn, {
+        type: "TaskOccurrenceRemoved",
+        taskId: ref.taskId,
+        seriesId: ref.seriesId,
+        occurrenceId,
+        occurredAt: now,
+      });
+    }
+  }
+
+  /** «Solo questa»: lo Schedule cambia e l'occorrenza diventa un'Exception. */
+  async function rescheduleOccurrence(
+    conn: TaskCommandDb,
+    ctx: RescheduleContext,
+  ): Promise<Result<Task>> {
+    const { input, locked, edited, next, requested, current, now } = ctx;
+
+    if (
+      requested !== null &&
+      serializeRecurrenceRule(requested) !== serializeRecurrenceRule(current.rule)
+    ) {
+      return err(
+        ruleViolation(
+          "La regola vale per la serie: scegli «Tutta la serie» o «Questa e le future».",
+        ),
+      );
+    }
+
+    if (sameSchedule(scheduleFromRow(edited), next)) {
+      const view = await findTask(conn, input.taskId, edited.id);
+      return view ? ok(view) : err(notFound());
+    }
+
+    await conn
+      .update(taskOccurrence)
+      .set({ ...scheduleColumns(next), isException: true, updatedAt: now })
+      .where(eq(taskOccurrence.id, edited.id));
+
+    await outbox.append(conn, {
+      type: "TaskOccurrenceRescheduled",
+      taskId: input.taskId,
+      seriesId: locked.seriesId,
+      occurrenceId: edited.id,
+      schedule: next,
+      occurredAt: now,
+    });
+
+    await conn
+      .update(task)
+      .set({ version: locked.version + 1, updatedAt: now })
+      .where(eq(task.id, input.taskId));
+
+    const view = await findTask(conn, input.taskId, edited.id);
+    return view ? ok(view) : err(notFound());
+  }
+
+  /**
+   * «Tutta la serie»: la definizione cambia e solo le occorrenze future non
+   * toccate la seguono. Passate, toccate ed Exception restano come sono.
+   */
+  async function rescheduleSeries(
+    conn: TaskCommandDb,
+    ctx: RescheduleContext,
+  ): Promise<Result<Task>> {
+    const { input, locked, set, edited, next, requested, current, now } = ctx;
+
+    const editedSchedule = scheduleFromRow(edited);
+    if (!editedSchedule) {
+      return err({ code: "validation_error", message: "L'occorrenza non ha uno Schedule." });
+    }
+
+    const definition = redefineSeries({
+      current,
+      edited: editedSchedule,
+      next,
+      requestedRule: requested,
+    });
+    const unchanged =
+      serializeRecurrenceRule(definition.rule) === serializeRecurrenceRule(current.rule) &&
+      scheduleKey(definition.anchor) === scheduleKey(current.anchor);
+
+    if (unchanged) {
+      const view = await findTask(conn, input.taskId, edited.id);
+      return view ? ok(view) : err(notFound());
+    }
+
+    const history = await occurrencesWithHistory(conn, input.taskId);
+    const blockedSlots = await siblingSlots(conn, {
+      taskId: input.taskId,
+      seriesId: locked.seriesId,
+      timeZone: locked.timeZone,
+    });
+
+    const plan = planRegeneration({
+      definition,
+      rows: regenerationRows(set, history),
+      blockedSlots,
+      now,
+      prefer: { id: edited.id, slot: slotKey(occurrenceInstant(next), locked.timeZone) },
+    });
+
+    const ref = { taskId: input.taskId, seriesId: locked.seriesId };
+    await removeOccurrences(conn, ref, plan.toRemove, now);
+
+    // Due passi: prima si liberano gli istanti, poi si scrivono i nuovi, così
+    // l'indice unico su (task_id, recurrence_at) non vede due righe scambiarsi.
+    if (plan.toUpdate.length > 0) {
+      await conn
+        .update(taskOccurrence)
+        .set({ recurrenceAt: null })
+        .where(
+          inArray(
+            taskOccurrence.id,
+            plan.toUpdate.map((update) => update.id),
+          ),
+        );
+    }
+
+    for (const update of plan.toUpdate) {
+      await conn
+        .update(taskOccurrence)
+        .set({
+          ...scheduleColumns(update.occurrence.schedule),
+          recurrenceAt: update.occurrence.at,
+          updatedAt: now,
+        })
+        .where(eq(taskOccurrence.id, update.id));
+
+      await outbox.append(conn, {
+        type: "TaskOccurrenceRescheduled",
+        ...ref,
+        occurrenceId: update.id,
+        schedule: update.occurrence.schedule,
+        occurredAt: now,
+      });
+    }
+
+    for (const occurrence of plan.toCreate) {
+      const occurrenceId = ids();
+      await conn.insert(taskOccurrence).values({
+        id: occurrenceId,
+        taskId: input.taskId,
+        status: "open",
+        recurrenceAt: occurrence.at,
+        ...scheduleColumns(occurrence.schedule),
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await outbox.append(conn, {
+        type: "TaskOccurrenceScheduled",
+        ...ref,
+        occurrenceId,
+        schedule: occurrence.schedule,
+        occurredAt: now,
+      });
+    }
+
+    await conn
+      .update(task)
+      .set({
+        recurrenceRule: serializeRecurrenceRule(definition.rule),
+        ...anchorColumns(definition.anchor),
+        // La rigenerazione copre tutta la finestra: la fine si ricalcola qui.
+        endedAt: plan.ended ? (locked.endedAt ?? now) : null,
+        version: locked.version + 1,
+        updatedAt: now,
+      })
+      .where(eq(task.id, input.taskId));
+
+    const removed = plan.toRemove.includes(edited.id);
+    const view = await findTask(conn, input.taskId, removed ? undefined : edited.id);
+    return view ? ok(view) : err(notFound());
+  }
+
+  /**
+   * «Questa e le future» (Split) all'occorrenza X: la regola del Task vecchio
+   * termina il giorno prima di X, le sue occorrenze non toccate da X in poi si
+   * rimuovono e un Task nuovo della stessa serie riparte da X con lo Schedule
+   * nuovo. Le toccate restano al Task vecchio, con la loro storia.
+   */
+  async function splitSeries(conn: TaskCommandDb, ctx: RescheduleContext): Promise<Result<Task>> {
+    const { input, locked, set, edited, next, requested, current, now } = ctx;
+    const splitAt = edited.recurrenceAt;
+
+    if (splitAt === null) {
+      return err({ code: "validation_error", message: "L'occorrenza non appartiene alla regola." });
+    }
+
+    if (isFirstOccurrence(current.anchor, splitAt)) {
+      return err(
+        ruleViolation(
+          "Sulla prima occorrenza la modifica vale per tutta la serie: usa «Tutta la serie».",
+        ),
+      );
+    }
+
+    const history = await occurrencesWithHistory(conn, input.taskId);
+    const rows = regenerationRows(set, history);
+    const removedIds = occurrencesToRemoveOnSplit(rows, splitAt);
+
+    // La prima occorrenza del Task nuovo non può cadere nel giorno di
+    // un'occorrenza che resta al Task vecchio: la serie avrebbe due segnali.
+    const remainingSlots = new Set(
+      rows
+        .filter((row) => row.recurrenceAt !== null && !removedIds.includes(row.id))
+        .map((row) => slotKey(row.recurrenceAt as Date, locked.timeZone)),
+    );
+    if (remainingSlots.has(slotKey(occurrenceInstant(next), locked.timeZone))) {
+      return err(
+        ruleViolation(
+          "In quel giorno la serie ha già un'occorrenza modificata o chiusa: usa «Solo questa».",
+        ),
+      );
+    }
+
+    const ref = { taskId: input.taskId, seriesId: locked.seriesId };
+    await removeOccurrences(conn, ref, removedIds, now);
+
+    await conn
+      .update(task)
+      .set({
+        recurrenceRule: serializeRecurrenceRule({
+          ...current.rule,
+          end: untilBefore(splitAt, locked.timeZone),
+        }),
+        // La regola vecchia si ferma prima di X: non genera più nulla.
+        endedAt: locked.endedAt ?? now,
+        version: locked.version + 1,
+        updatedAt: now,
+      })
+      .where(eq(task.id, input.taskId));
+
+    const rule = requested ?? continuationRule(current, splitAt);
+    const taskId = ids();
+
+    const [created] = await conn
+      .insert(task)
+      .values({
+        id: taskId,
+        title: locked.title,
+        spaceId: locked.spaceId,
+        seriesId: locked.seriesId,
+        recurrenceRule: serializeRecurrenceRule(rule),
+        ...anchorColumns(next),
+        timeZone: locked.timeZone,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      })
+      .returning({ id: task.id });
+
+    if (!created) return err(internalError());
+
+    const occurrenceId = ids();
+    await conn.insert(taskOccurrence).values({
+      id: occurrenceId,
+      taskId,
+      status: "open",
+      recurrenceAt: occurrenceInstant(next),
+      ...scheduleColumns(next),
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await outbox.append(conn, {
+      type: "TaskOccurrenceScheduled",
+      taskId,
+      seriesId: locked.seriesId,
+      occurrenceId,
+      schedule: next,
+      occurredAt: now,
+    });
+
+    await materializeSeries(conn, { ids, outbox }, taskId, now);
+
+    const view = await findTask(conn, taskId, occurrenceId);
+    return view ? ok(view) : err(internalError());
+  }
+
   return {
     /**
      * Crea un task una tantum o, con una regola e uno Schedule, una serie.
@@ -387,6 +777,8 @@ export function createTaskCommands({
             spaceId: input.spaceId,
             seriesId,
             recurrenceRule: serializedRule,
+            // L'ancora della serie è lo Schedule della prima occorrenza.
+            ...anchorColumns(isSeries ? content.value : null),
             timeZone: defaultTimeZone,
             version: 1,
             createdAt: now,
@@ -763,6 +1155,67 @@ export function createTaskCommands({
     },
 
     /**
+     * Modifica lo Schedule o la regola di una serie con lo scope esplicito
+     * (ADR-0029). Titolo e Space stanno sul Task e passano da `update`, senza
+     * scope. Su una serie cancellata solo «Solo questa» resta possibile.
+     */
+    async reschedule(input: RescheduleInput, tx?: TaskCommandDb): Promise<Result<Task>> {
+      const now = clock.now();
+
+      return runInTransaction(db, tx, async (conn) => {
+        // Lock della riga del Task prima di leggere le occorrenze e di scrivere.
+        const locked = await lockTask(conn, input.taskId);
+        if (!locked || locked.deletedAt) return err(notFound());
+        if (locked.version !== input.expectedVersion) return err(versionConflict(locked.version));
+
+        if (locked.recurrenceRule === null) {
+          return err(ruleViolation("Il task non è una serie: lo Schedule si cambia con update."));
+        }
+
+        const invalidSpace = await spaceError(spacePort, locked.spaceId);
+        if (invalidSpace) return err(invalidSpace);
+
+        const set = await loadOccurrences(conn, input.taskId);
+        const edited = set?.rows.find((row) => row.id === input.occurrenceId);
+        if (!set || !edited) return err(notFound());
+
+        const next = buildSchedule(input.schedule, locked.timeZone);
+        if (!next.ok) return next;
+
+        let requested: RecurrenceRule | null = null;
+        if (input.recurrenceRule !== null) {
+          const parsed = parseRecurrenceRule(input.recurrenceRule);
+          if (!parsed.ok) return parsed;
+          requested = parsed.value;
+        }
+
+        const rule = storedRule(locked.recurrenceRule);
+        const anchor = anchorFromRow(locked);
+        if (!anchor) return err(internalError());
+
+        // Senza fine la regola non finisce da sola: `endedAt` viene da cancelSeries.
+        if (input.scope !== "occurrence" && locked.endedAt !== null && rule.end === null) {
+          return err(ruleViolation("La serie è cancellata: si modifica solo un'occorrenza."));
+        }
+
+        const ctx: RescheduleContext = {
+          input,
+          locked,
+          set,
+          edited,
+          next: next.value,
+          requested,
+          current: { rule, anchor },
+          now,
+        };
+
+        if (input.scope === "occurrence") return rescheduleOccurrence(conn, ctx);
+        if (input.scope === "series") return rescheduleSeries(conn, ctx);
+        return splitSeries(conn, ctx);
+      });
+    },
+
+    /**
      * Trasforma un task una tantum in serie (ADR-0029): la sua occorrenza
      * diventa l'ancora e le altre si materializzano nella finestra. Serve una
      * sola occorrenza con uno Schedule e nessuna regola già scritta.
@@ -801,6 +1254,7 @@ export function createTaskCommands({
           .update(task)
           .set({
             recurrenceRule: serializeRecurrenceRule(parsed.value),
+            ...anchorColumns(schedule),
             version: set.version + 1,
             updatedAt: now,
           })
@@ -872,7 +1326,12 @@ export function createTaskCommands({
 
         const [updated] = await conn
           .update(task)
-          .set({ recurrenceRule: null, version: set.version + 1, updatedAt: now })
+          .set({
+            recurrenceRule: null,
+            ...anchorColumns(null),
+            version: set.version + 1,
+            updatedAt: now,
+          })
           .where(and(eq(task.id, input.taskId), eq(task.version, set.version)))
           .returning({ id: task.id });
 

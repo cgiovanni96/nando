@@ -203,3 +203,35 @@ export async function reopenTask({ taskId, input }: { taskId: string; input: Reo
 export const reopenTaskMutationOptions = mutationOptions({
   mutationFn: reopenTask,
 });
+
+type RescheduleTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["reschedule"]["$post"];
+
+/** Body con lo scope di modifica di una serie (ADR-0029), dal contract della route. */
+export type RescheduleTaskInput = InferRequestType<RescheduleTaskEndpoint>["json"];
+
+/**
+ * Cambia Schedule o regola di una serie con lo scope scelto. Con «Questa e le
+ * future» la risposta è il task nuovo dello split.
+ */
+export async function rescheduleTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: RescheduleTaskInput;
+}) {
+  const response = await browserApiClient.api.tasks[":taskId"].reschedule.$post({
+    param: { taskId },
+    json: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, "Non è stato possibile modificare la serie.");
+  }
+
+  return response.json();
+}
+
+export const rescheduleTaskMutationOptions = mutationOptions({
+  mutationFn: rescheduleTask,
+});
