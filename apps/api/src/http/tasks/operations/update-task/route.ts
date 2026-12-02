@@ -35,6 +35,11 @@ export function createUpdateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
         "`schedule` null toglie la data; lo Schedule si valuta nella timezone del task, " +
         "che non cambia. Uno Schedule incoerente (`from` dopo `to`, tipi mescolati) " +
         "restituisce 400 `validation_error`. " +
+        "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
+        "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
+        "`not_found`. Su una serie un Schedule diverso da quello corrente restituisce 422 " +
+        "`domain_rule_violation`: l'orario di una serie si cambia con lo scope di modifica, " +
+        "che non esiste ancora. " +
         "Un `expectedVersion` superato restituisce 409 `version_conflict` con la versione " +
         "corrente in `details`; nessuna scrittura viene applicata. Lo stesso status 409 vale " +
         "per un `commandId` riusato con un payload diverso.",
@@ -66,6 +71,7 @@ export function createUpdateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
           title: payload.title,
           spaceId: payload.spaceId,
           schedule: payload.schedule,
+          ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
         },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
@@ -76,6 +82,7 @@ export function createUpdateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
               title: payload.title,
               spaceId: payload.spaceId,
               schedule: payload.schedule,
+              ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
             },
             tx,
           );

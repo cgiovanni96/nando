@@ -1,13 +1,20 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
-import type { Task } from "./domain";
+import type { Task, TaskStatus } from "./domain";
 import type { Schedule } from "./schedule";
 import type { TaskCommandDb } from "./ports";
 import { task, taskOccurrence } from "./schema";
 
+/** Stato di un'occorrenza ancora aperta: la lettura preferisce queste righe. */
+const ACTIVE_STATUSES = ["open", "in_progress"] as const satisfies readonly TaskStatus[];
+
 /** Colonne della vista piatta usata da comandi e query; `toTask` le compone. */
 export const taskViewColumns = {
   id: task.id,
+  occurrenceId: taskOccurrence.id,
+  seriesId: task.seriesId,
+  recurrenceRule: task.recurrenceRule,
+  endedAt: task.endedAt,
   title: task.title,
   status: taskOccurrence.status,
   timeZone: task.timeZone,
@@ -25,6 +32,10 @@ export const taskViewColumns = {
 
 export type TaskViewRow = {
   id: string;
+  occurrenceId: string;
+  seriesId: string;
+  recurrenceRule: string | null;
+  endedAt: Date | null;
   title: string;
   status: Task["status"];
   timeZone: string;
@@ -40,8 +51,14 @@ export type TaskViewRow = {
   deletedAt: Date | null;
 };
 
+/** Le sole colonne che rappresentano uno Schedule, prelevabili da una riga. */
+export type ScheduleColumnsRow = Pick<
+  TaskViewRow,
+  "allDay" | "startDate" | "endDate" | "startAt" | "endAt" | "timeZone"
+>;
+
 /** Ricompone lo Schedule dalle colonne tipizzate; il check del database garantisce la forma. */
-export function scheduleFromRow(row: TaskViewRow): Schedule | null {
+export function scheduleFromRow(row: ScheduleColumnsRow): Schedule | null {
   if (row.allDay && row.endDate) {
     return { allDay: true, from: row.startDate, to: row.endDate, timeZone: row.timeZone };
   }
@@ -64,6 +81,10 @@ export function scheduleColumns(schedule: Schedule | null) {
 export function toTask(row: TaskViewRow): Task {
   return {
     id: row.id,
+    occurrenceId: row.occurrenceId,
+    seriesId: row.seriesId,
+    recurrenceRule: row.recurrenceRule,
+    endedAt: row.endedAt,
     title: row.title,
     status: row.status,
     schedule: scheduleFromRow(row),
@@ -76,28 +97,60 @@ export function toTask(row: TaskViewRow): Task {
   };
 }
 
+/**
+ * Legge il task e una sua occorrenza. Con `occurrenceId` quella riga, o `null`
+ * se non appartiene al task. Senza, la prima occorrenza aperta (`open` o
+ * `in_progress`) per `recurrenceAt` e id; se non ce ne sono, l'ultima.
+ */
 async function selectTask(
   db: TaskCommandDb,
   taskId: string,
   includeDeleted: boolean,
+  occurrenceId?: string,
 ): Promise<Task | null> {
-  const condition = includeDeleted
-    ? eq(task.id, taskId)
-    : and(eq(task.id, taskId), isNull(task.deletedAt));
+  const conditions = includeDeleted
+    ? [eq(task.id, taskId)]
+    : [eq(task.id, taskId), isNull(task.deletedAt)];
 
-  const [row] = await db
-    .select(taskViewColumns)
-    .from(task)
-    .innerJoin(taskOccurrence, eq(taskOccurrence.taskId, task.id))
-    .where(condition)
+  const select = () =>
+    db
+      .select(taskViewColumns)
+      .from(task)
+      .innerJoin(taskOccurrence, eq(taskOccurrence.taskId, task.id));
+
+  if (occurrenceId !== undefined) {
+    const [row] = await select()
+      .where(and(...conditions, eq(taskOccurrence.id, occurrenceId)))
+      .limit(1);
+
+    return row ? toTask(row) : null;
+  }
+
+  const [active] = await select()
+    .where(and(...conditions, inArray(taskOccurrence.status, [...ACTIVE_STATUSES])))
+    .orderBy(asc(taskOccurrence.recurrenceAt), asc(taskOccurrence.id))
     .limit(1);
 
-  return row ? toTask(row) : null;
+  if (active) return toTask(active);
+
+  const [latest] = await select()
+    .where(and(...conditions))
+    .orderBy(desc(taskOccurrence.recurrenceAt), asc(taskOccurrence.id))
+    .limit(1);
+
+  return latest ? toTask(latest) : null;
 }
 
-/** Legge il task attivo con la sua unica occorrenza M1, escludendo i soft-deleted. */
-export async function findTask(db: TaskCommandDb, taskId: string): Promise<Task | null> {
-  return selectTask(db, taskId, false);
+/**
+ * Legge il task attivo con una sua occorrenza, escludendo i soft-deleted.
+ * L'occorrenza si sceglie come in `selectTask`.
+ */
+export async function findTask(
+  db: TaskCommandDb,
+  taskId: string,
+  occurrenceId?: string,
+): Promise<Task | null> {
+  return selectTask(db, taskId, false, occurrenceId);
 }
 
 /**
@@ -108,6 +161,7 @@ export async function findTask(db: TaskCommandDb, taskId: string): Promise<Task 
 export async function findTaskIncludingDeleted(
   db: TaskCommandDb,
   taskId: string,
+  occurrenceId?: string,
 ): Promise<Task | null> {
-  return selectTask(db, taskId, true);
+  return selectTask(db, taskId, true, occurrenceId);
 }

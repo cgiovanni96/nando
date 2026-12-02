@@ -44,6 +44,7 @@ export const workerConfigSchema = z
     NODE_ENV: nodeEnv,
     DATABASE_URL: z.url(),
     OWNER_USER_ID: z.uuid(),
+    OWNER_TIME_ZONE: timeZone,
     LOG_LEVEL: logLevel,
   })
   .strict();
@@ -115,6 +116,7 @@ export function parseWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerC
       NODE_ENV: env.NODE_ENV,
       DATABASE_URL: env.DATABASE_URL,
       OWNER_USER_ID: env.OWNER_USER_ID,
+      OWNER_TIME_ZONE: env.OWNER_TIME_ZONE,
       LOG_LEVEL: env.LOG_LEVEL,
     },
     "worker",

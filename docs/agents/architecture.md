@@ -31,7 +31,7 @@ packages/platform  ──▶  packages/kernel
 Rules:
 
 - `apps/web` never touches the database and never imports `packages/platform`.
-- `apps/api` is the only writer.
+- Domain writes go only through module commands in `packages/core` or a capability, called by `apps/api` routes or by `apps/worker` jobs and consumers (ADR-0010, amendment 2026-12-01). The worker writes infrastructure tables (outbox, receipts, `pgboss`) directly, never domain tables.
 - `packages/core` does not depend on a capability; capabilities do not depend on each other.
 - Each process has exactly one composition root.
 

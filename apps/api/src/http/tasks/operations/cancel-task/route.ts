@@ -14,8 +14,8 @@ import {
 } from "@api/http/route-support";
 import type { ApiDeps, ApiEnv } from "@api/http/types";
 import {
-  taskCommandRequestExample,
-  taskCommandRequestSchema,
+  occurrenceCommandRequestExample,
+  occurrenceCommandRequestSchema,
   taskIdParamsSchema,
   taskResponseSchema,
 } from "@api/http/tasks/contract/shared";
@@ -35,8 +35,11 @@ export function createCancelTaskRoute(deps: ApiDeps, tasks: TaskModule) {
         "senza Completion. " +
         "Cancellare un task già cancellato restituisce lo stesso risultato; uno stato " +
         "`completed` o `skipped` è terminale e restituisce 422. Un task completato si " +
-        "rettifica, non si cancella (ADR-0004).",
-      requestBody: jsonRequestBody(taskCommandRequestSchema, taskCommandRequestExample),
+        "rettifica, non si cancella (ADR-0004). " +
+        "`occurrenceId` indirizza l'occorrenza: è obbligatorio su una serie e senza " +
+        "restituisce 400 `validation_error`; un'occorrenza di un altro task restituisce 404 " +
+        "`not_found`.",
+      requestBody: jsonRequestBody(occurrenceCommandRequestSchema, occurrenceCommandRequestExample),
       responses: {
         200: jsonResponse(
           "Task cancellato o replay dello stesso comando.",
@@ -49,7 +52,7 @@ export function createCancelTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       },
     }),
     validateParam(path, taskIdParamsSchema),
-    validateJson(path, taskCommandRequestSchema),
+    validateJson(path, occurrenceCommandRequestSchema),
     async (c) => {
       const { taskId } = c.req.valid("param");
       const payload = c.req.valid("json");
@@ -57,10 +60,16 @@ export function createCancelTaskRoute(deps: ApiDeps, tasks: TaskModule) {
       return commandResponse(c, deps, {
         commandName: "task.cancel",
         commandId: payload.commandId,
-        payload: { taskId },
+        payload: {
+          taskId,
+          ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}),
+        },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
-          const result = await tasks.commands.cancel({ taskId }, tx);
+          const result = await tasks.commands.cancel(
+            { taskId, ...(payload.occurrenceId ? { occurrenceId: payload.occurrenceId } : {}) },
+            tx,
+          );
           const cancelled = unwrapResult(result);
 
           return toTaskDto(cancelled);

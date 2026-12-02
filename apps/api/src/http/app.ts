@@ -1,12 +1,12 @@
 import {
   createSpaceModule,
   createTaskModule,
+  toTaskOutboxRecord,
   type InboxSource,
-  type TaskEvent,
   type TaskEventOutbox,
 } from "@nando/core";
 import { newId, systemClock } from "@nando/kernel";
-import { appendOutbox, createLogger, type OutboxEventInput } from "@nando/platform";
+import { appendOutbox, createLogger } from "@nando/platform";
 import { Scalar } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
 import { openAPIRouteHandler } from "hono-openapi";
@@ -37,32 +37,15 @@ import type { ApiDeps, ApiEnv } from "./types";
 export type { ApiDeps } from "./types";
 
 /**
- * Traduce un evento di dominio nel record dell'outbox: l'`eventId` nasce qui,
- * la versione parte da 1 e l'`occurredAt` diventa una stringa ISO nel payload
- * (ADR-0029).
- */
-function toOutboxEvent(event: TaskEvent): OutboxEventInput {
-  const { type, occurredAt, ...payload } = event;
-
-  return {
-    eventId: newId(),
-    type,
-    version: 1,
-    aggregateType: "task",
-    aggregateId: event.taskId,
-    payload: { ...payload, occurredAt: occurredAt.toISOString() },
-    occurredAt,
-  };
-}
-
-/**
  * Adapter della porta `TaskEventOutbox`: la costruzione non tocca il database,
  * la scrittura usa la connessione del comando. Per questo `docs:check` può
- * costruire l'app con un database finto.
+ * costruire l'app con un database finto. Il record viene dal mapper condiviso
+ * del core (ADR-0029): api e worker scrivono la stessa forma.
  */
 export function createTaskEventOutbox(): TaskEventOutbox {
   return {
-    append: (conn, event) => appendOutbox(conn, toOutboxEvent(event)),
+    append: (conn, event) =>
+      appendOutbox(conn, { eventId: newId(), version: 1, ...toTaskOutboxRecord(event) }),
   };
 }
 

@@ -31,7 +31,11 @@ export function createCreateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
         "`YYYY-MM-DD`, altrimenti istanti ISO 8601; `to` è la scadenza e `from` apre un " +
         "intervallo. La timezone del task è quella dell'owner (`OWNER_TIME_ZONE`). Uno " +
         "Schedule incoerente (`from` dopo `to`, tipi mescolati, data inesistente) " +
-        "restituisce 400 `validation_error`.",
+        "restituisce 400 `validation_error`. " +
+        "`recurrenceRule` è una RRULE serializzata: con uno Schedule il task diventa una " +
+        "serie, l'occorrenza dell'ancora è la prima e quelle dentro i prossimi 30 giorni " +
+        "nascono con il task. Una regola senza Schedule o non valida restituisce 400 " +
+        "`validation_error`.",
       requestBody: jsonRequestBody(createTaskRequestSchema, createTaskRequestExample),
       responses: {
         200: jsonResponse(
@@ -55,6 +59,7 @@ export function createCreateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
           title: payload.title,
           spaceId: payload.spaceId,
           schedule: payload.schedule,
+          recurrenceRule: payload.recurrenceRule,
         },
         responseSchema: taskResponseSchema,
         execute: async (tx) => {
@@ -63,6 +68,7 @@ export function createCreateTaskRoute(deps: ApiDeps, tasks: TaskModule) {
               title: payload.title,
               spaceId: payload.spaceId,
               schedule: payload.schedule,
+              recurrenceRule: payload.recurrenceRule,
             },
             tx,
           );

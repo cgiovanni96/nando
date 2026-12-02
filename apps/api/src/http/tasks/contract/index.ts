@@ -83,3 +83,24 @@ export {
 } from "@api/http/tasks/operations/move-task/contract";
 export { deletedTaskResponseExample } from "@api/http/tasks/operations/delete-task/contract";
 export { restoredTaskResponseExample } from "@api/http/tasks/operations/restore-task/contract";
+export {
+  setRecurrenceRequestExample,
+  setRecurrenceRequestFactory,
+  setRecurrenceRequestSchema,
+  setRecurrenceResponseExample,
+  type SetRecurrenceRequest,
+} from "@api/http/tasks/operations/set-recurrence/contract";
+export {
+  removeRecurrenceRequestExample,
+  removeRecurrenceRequestFactory,
+  removeRecurrenceRequestSchema,
+  removedRecurrenceResponseExample,
+  type RemoveRecurrenceRequest,
+} from "@api/http/tasks/operations/remove-recurrence/contract";
+export {
+  cancelSeriesRequestExample,
+  cancelSeriesRequestFactory,
+  cancelSeriesRequestSchema,
+  cancelledSeriesResponseExample,
+  type CancelSeriesRequest,
+} from "@api/http/tasks/operations/cancel-series/contract";

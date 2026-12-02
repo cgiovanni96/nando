@@ -58,6 +58,7 @@ export {
   type JobRuntime,
   type JobRuntimeOptions,
   type OutboxEnvelope,
+  type ScheduledJob,
 } from "./jobs/types";
 export {
   OUTBOX_RETENTION_DAYS,

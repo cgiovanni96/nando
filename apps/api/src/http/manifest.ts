@@ -30,6 +30,9 @@ export const contractRoutes = [
   { method: "POST", path: "/api/tasks/{taskId}/move" },
   { method: "POST", path: "/api/tasks/{taskId}/delete" },
   { method: "POST", path: "/api/tasks/{taskId}/restore" },
+  { method: "POST", path: "/api/tasks/{taskId}/set-recurrence" },
+  { method: "POST", path: "/api/tasks/{taskId}/remove-recurrence" },
+  { method: "POST", path: "/api/tasks/{taskId}/cancel-series" },
 ] as const;
 
 export type ContractRoute = (typeof contractRoutes)[number];

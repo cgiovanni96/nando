@@ -64,6 +64,13 @@
       "when": 1795790877744,
       "tag": "0008_whole_blockbuster",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796139528962,
+      "tag": "0009_spotty_chronomancer",
+      "breakpoints": true
     }
   ]
 }

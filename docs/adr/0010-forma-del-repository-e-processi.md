@@ -4,6 +4,7 @@
 - **Data:** 2026-10-28
 - **Ticket:** NAS-51 — Stack, repo e deployment
 - **Mappa:** NAS-41 — Nando v1, Fondazione decision-complete
+- **Emendato da:** emendamento 2026-12-01 in fondo (invariante 3: i job del worker scrivono tramite i comandi del core, NAS-163)
 
 ## Contesto
 
@@ -100,7 +101,7 @@ Deploy
 
 1. Una sola immagine, quattro comandi; nessun processo ha un'immagine propria.
 2. `web` non conosce il database, né in codice né in configurazione.
-3. `api` è l'unico punto di scrittura e di applicazione delle invarianti di dominio.
+3. `api` è l'unico punto di scrittura e di applicazione delle invarianti di dominio. Emendata il 2026-12-01: vedi in fondo.
 4. `packages/core` non dipende da una capability; le capability non dipendono l'una dall'altra.
 5. Ogni processo ha un solo composition root.
 6. Nessuna porta pubblica: produzione solo via Tunnel, staging solo via tailnet.
@@ -150,3 +151,18 @@ Conseguenze:
 - Lo smoke di `deploy-staging` continua a girare sul tailnet: l'hostname pubblico è una comodità, non una dipendenza del deploy.
 - La superficie pubblica cresce di un hostname. Route, app Access e policy vanno trattate come parte dell'ambiente: se Access viene rimossa o riconfigurata, lo staging diventa raggiungibile da internet.
 - Resta un secondo ingresso allo stesso `web`, non un canale verso `api`: il contratto `web`↔`api` (ADR-0022) non cambia.
+
+## Emendamento 2026-12-01 — i job del worker scrivono tramite i comandi del core
+
+**Stato:** accettato. Ticket: NAS-163. Riformula l'invariante 3.
+
+La finestra delle serie (ADR-0011, ADR-0029) si estende con un job giornaliero del worker, e i consumer di outbox di M3 e M5 scrivono nel worker. Il punto da difendere non è il processo ma il percorso: le invarianti di dominio stanno nei comandi dei moduli, non in `api`.
+
+L'invariante 3 diventa: **le scritture di dominio passano solo dai comandi dei moduli in `packages/core` e nelle capability, chiamati dalle route di `api` o dai job e dai consumer del worker.** Nessun processo scrive una tabella di dominio con query proprie.
+
+Conseguenze:
+
+- `web` resta senza database (invariante 2) e senza un secondo percorso di scrittura.
+- Il worker compone i moduli che usa nel proprio composition root, con le stesse porte di `api`: Space per i controlli, l'outbox per gli eventi. Un comando chiamato dal worker scrive aggregate ed evento nella stessa transazione, come da `api`.
+- Il worker scrive con query proprie solo le tabelle d'infrastruttura: outbox, ricevute dei consumer, schema `pgboss`.
+- Idempotenza per `commandId` e attore restano di `api`: un job è idempotente per costruzione (la finestra si estende con `ON CONFLICT DO NOTHING`), un consumer per `eventId`.

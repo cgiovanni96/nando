@@ -33,6 +33,14 @@ export type TaskStatusCommand = keyof typeof TASK_STATUS_TARGETS;
  */
 export type Task = {
   id: string;
+  /** Occorrenza indirizzata dai comandi e dalle viste. */
+  occurrenceId: string;
+  /** Serie di appartenenza: `id` del Task alla creazione (ADR-0029). */
+  seriesId: string;
+  /** RRULE serializzata; `null` per un task una tantum. */
+  recurrenceRule: string | null;
+  /** Fine della serie: da qui la regola non genera altre occorrenze. */
+  endedAt: Date | null;
   title: string;
   status: TaskStatus;
   schedule: Schedule | null;

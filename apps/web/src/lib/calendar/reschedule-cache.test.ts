@@ -9,6 +9,10 @@ const TIME_ZONE = "Europe/Rome";
 
 const baseItem: AgendaItem = {
   id: "0199a4c2-7a10-7000-8000-000000000301",
+  occurrenceId: "0199a4c2-7a10-7000-8000-000000000302",
+  seriesId: "0199a4c2-7a10-7000-8000-000000000301",
+  recurrenceRule: null,
+  endedAt: null,
   title: "Comprare il pane",
   status: "open",
   schedule: { allDay: true, from: null, to: "2026-11-12", timeZone: TIME_ZONE },
@@ -31,6 +35,10 @@ function item(overrides: Partial<AgendaItem> = {}): AgendaItem {
 function task(overrides: Partial<TaskItem> = {}): TaskItem {
   return {
     id: baseItem.id,
+    occurrenceId: baseItem.occurrenceId,
+    seriesId: baseItem.seriesId,
+    recurrenceRule: baseItem.recurrenceRule,
+    endedAt: baseItem.endedAt,
     title: baseItem.title,
     status: baseItem.status,
     schedule: baseItem.schedule,

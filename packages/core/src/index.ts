@@ -67,7 +67,19 @@ export {
   type RecurrenceRule,
   type Weekday,
 } from "./task/recurrence";
-export type { TaskCompleted, TaskCompletionReverted, TaskEvent } from "./task/events";
+export {
+  toTaskOutboxRecord,
+  type TaskCompleted,
+  type TaskCompletionReverted,
+  type TaskEvent,
+  type TaskOccurrenceClosed,
+  type TaskOccurrenceReopened,
+  type TaskOccurrenceRescheduled,
+  type TaskOccurrenceScheduled,
+  type TaskOutboxRecord,
+  type TaskSeriesCancelled,
+} from "./task/events";
+export { SERIES_WINDOW_DAYS } from "./task/series";
 export { createTaskModule, type TaskModule, type TaskModuleDeps } from "./task/module";
 export type { AgendaFilter, BoardFilter } from "./task/queries";
 export type {
