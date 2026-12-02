@@ -8,8 +8,16 @@ import { useTranslation } from "react-i18next";
 import { newCommandId } from "@web/lib/ids";
 import { createTaskMutationOptions, type CreateTaskInput } from "@web/lib/mutations/tasks";
 import { spaceOptionsQueryOptions } from "@web/lib/queries/spaces";
+import { serializeRecurrence, type RecurrenceDraft } from "@web/lib/recurrence/recurrence-draft";
 
-export type CaptureValues = Pick<CreateTaskInput, "title" | "spaceId">;
+/**
+ * Bozza della cattura: la scadenza è un giorno intero, e la regola resta in
+ * attesa finché il task non nasce (ADR-0029). Senza scadenza non c'è regola.
+ */
+export type CaptureValues = Pick<CreateTaskInput, "title" | "spaceId"> & {
+  dueDate: string | null;
+  recurrence: RecurrenceDraft | null;
+};
 
 type UseQuickCaptureOptions = {
   onCreated?: (() => void) | undefined;
@@ -25,6 +33,8 @@ export function useQuickCapture({ onCreated }: UseQuickCaptureOptions) {
     initialValues: {
       title: "",
       spaceId: null,
+      dueDate: null,
+      recurrence: null,
     },
     validate: {
       title: (value) => (value.trim() ? null : t("capture.emptyTitle")),
@@ -43,7 +53,7 @@ export function useQuickCapture({ onCreated }: UseQuickCaptureOptions) {
     ...createTaskMutationOptions,
     onSuccess: () => {
       commandId.current = null;
-      form.setFieldValue("title", "");
+      form.setValues({ title: "", dueDate: null, recurrence: null });
       void queryClient.invalidateQueries({ queryKey: ["inbox"] });
       void queryClient.invalidateQueries({ queryKey: ["tasks"] });
       notifications.show({
@@ -69,11 +79,14 @@ export function useQuickCapture({ onCreated }: UseQuickCaptureOptions) {
       const id = commandId.current ?? newCommandId();
       commandId.current = id;
       createTask.reset();
+      const { dueDate, recurrence } = form.values;
       createTask.mutate({
         commandId: id,
         title: form.values.title.trim(),
         spaceId: form.values.spaceId,
-        schedule: null,
+        schedule: dueDate === null ? null : { allDay: true, from: null, to: dueDate },
+        recurrenceRule:
+          dueDate === null || recurrence === null ? null : serializeRecurrence(recurrence),
       });
     },
     [createTask, form],

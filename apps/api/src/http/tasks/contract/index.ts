@@ -10,7 +10,9 @@ export {
   EXAMPLE_TASK_SPACE_ID,
   EXAMPLE_TIME_ZONE,
   EXAMPLE_TIMESTAMP,
+  exampleRecurrence,
   exampleSchedule,
+  recurrenceDtoSchema,
   scheduleDtoSchema,
   scheduleInputSchema,
   taskCommandRequestExample,
@@ -23,6 +25,7 @@ export {
   taskResponseSchema,
   taskStatusSchema,
   taskTitleSchema,
+  type RecurrenceDto,
   type ScheduleDto,
   type ScheduleInputDto,
   type TaskCommandRequest,
@@ -73,6 +76,16 @@ export {
   type TaskHistoryEntryDto,
 } from "@api/http/tasks/operations/task-history/contract";
 export { skippedTaskResponseExample } from "@api/http/tasks/operations/skip-task/contract";
+export {
+  skipEarlierDataSchema,
+  skipEarlierRequestExample,
+  skipEarlierRequestFactory,
+  skipEarlierRequestSchema,
+  skipEarlierResponseExample,
+  skipEarlierResponseSchema,
+  type SkipEarlierData,
+  type SkipEarlierRequest,
+} from "@api/http/tasks/operations/skip-earlier/contract";
 export { cancelledTaskResponseExample } from "@api/http/tasks/operations/cancel-task/contract";
 export {
   moveTaskRequestExample,

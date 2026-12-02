@@ -3,8 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { useOccurrenceActions } from "@web/components/shared/occurrence/use-occurrence-actions";
+import { SeriesMark } from "@web/components/shared/series/series-mark";
 import { formatScheduleLabel } from "@web/lib/format/schedule";
 import type { AgendaItem } from "@web/lib/queries/agenda";
+import { taskLinkSearch } from "@web/lib/router/task-search";
 import classes from "./occurrence-popover.module.css";
 
 type OccurrenceCardProps = {
@@ -45,11 +47,14 @@ export function OccurrenceCard({ item, onClose }: OccurrenceCardProps) {
         </Text>
       </Stack>
 
-      {status === null ? null : (
+      {status === null && item.recurrence === null && !item.isException ? null : (
         <Group gap="xs">
-          <Badge variant="light" size="xs" color="gray">
-            {t(status)}
-          </Badge>
+          <SeriesMark item={item} />
+          {status === null ? null : (
+            <Badge variant="light" size="xs" color="gray">
+              {t(status)}
+            </Badge>
+          )}
         </Group>
       )}
 
@@ -96,7 +101,12 @@ export function OccurrenceCard({ item, onClose }: OccurrenceCardProps) {
           </>
         ) : null}
 
-        <Link to="/tasks/$taskId" params={{ taskId: item.id }} className={classes.open}>
+        <Link
+          to="/tasks/$taskId"
+          params={{ taskId: item.id }}
+          search={taskLinkSearch(item)}
+          className={classes.open}
+        >
           {t("calendar.popover.open")}
         </Link>
       </Group>

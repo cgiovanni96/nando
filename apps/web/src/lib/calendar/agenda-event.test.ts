@@ -21,6 +21,9 @@ const baseItem: AgendaItem = {
   occurrenceId: "0199a4c2-7a10-7000-8000-000000000302",
   seriesId: "0199a4c2-7a10-7000-8000-000000000301",
   recurrenceRule: null,
+  recurrence: null,
+  isException: false,
+  isFirstOccurrence: false,
   endedAt: null,
   reminderMode: "default",
   reminderOffsetMinutes: null,
@@ -143,9 +146,10 @@ describe("toCalendarEvent", () => {
     expect(result.end).toBe("2026-11-25 12:30:00");
   });
 
-  it("colors an overdue occurrence red and carries id, title and payload", () => {
+  it("colors an overdue occurrence red and carries the occurrence id, title and payload", () => {
     const source = item({
       id: "overdue",
+      occurrenceId: "overdue-occurrence",
       title: "Ritardo",
       temporalState: "overdue",
       schedule: allDaySchedule(null, "2026-11-25"),
@@ -154,7 +158,7 @@ describe("toCalendarEvent", () => {
     const result = toCalendarEvent(source);
 
     expect(result.color).toBe("red");
-    expect(result.id).toBe("overdue");
+    expect(result.id).toBe("overdue-occurrence");
     expect(result.title).toBe("Ritardo");
     expect(result.payload).toEqual({ item: source, kind: "allDay" });
   });

@@ -266,6 +266,10 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
      * data e quelle che scadono dopo il giorno locale oggi + (orizzonte − 1); le
      * occorrenze scadute restano. Cursore keyset opaco sull'id dell'occorrenza,
      * ignorato se invalido.
+     *
+     * Nella colonna Da fare una serie mostra solo l'ultimo ritardo, con il
+     * conteggio delle `open` precedenti, e la prima occorrenza non scaduta
+     * (ADR-0029). Le `in_progress` stanno tutte nella loro colonna.
      */
     async board(filter: BoardFilter): Promise<{ items: BoardEntry[]; nextCursor: string | null }> {
       const now = clock.now();
@@ -286,7 +290,28 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
         Date | string | null
       >`(select max(${taskCompletion.occurredAt}) from ${taskCompletion} where ${taskCompletion.occurrenceId} = ${taskOccurrence.id})`;
 
+      // Serie nella colonna Da fare (ADR-0029): la stessa scadenza e lo stesso
+      // ritardo, letti sulle occorrenze `open` della stessa serie (`so`, del
+      // Task `st`), anche dopo uno split. Si scrivono in SQL perché la
+      // sottoquery correlata usa alias propri.
+      const overdue = sql`((${taskOccurrence.allDay} and ${taskOccurrence.endDate} < (${nowIso}::timestamptz at time zone ${task.timeZone})::date) or (not ${taskOccurrence.allDay} and ${taskOccurrence.endAt} < ${nowIso}::timestamptz))`;
+      const siblingDueKey = sql`(case when so.all_day then ((so.end_date + 1)::timestamp at time zone st.time_zone) else so.end_at end)`;
+      const siblingOverdue = sql`((so.all_day and so.end_date < (${nowIso}::timestamptz at time zone st.time_zone)::date) or (not so.all_day and so.end_at < ${nowIso}::timestamptz))`;
+      const openSiblings = sql`from task_occurrence so join task st on st.id = so.task_id where st.series_id = ${task.seriesId} and st.deleted_at is null and so.status = 'open' and so.id <> ${taskOccurrence.id} and (so.end_date is not null or so.end_at is not null)`;
+      // Occorrenze `open` della stessa serie con scadenza precedente: quelle che
+      // «Salta le precedenti» chiuderebbe. Conta solo su un ritardo.
+      const earlierOpenCount = sql<number>`(case when ${taskOccurrence.status} = 'open' and ${overdue} then (select count(*)::int ${openSiblings} and ${siblingDueKey} < ${dueKey}) else 0 end)`;
+
       const conditions: SQL[] = [isNull(task.deletedAt), eq(taskOccurrence.status, filter.status)];
+
+      if (filter.status === "open") {
+        // Per serie restano l'ultimo ritardo e la prima occorrenza non scaduta:
+        // gli altri ritardi stanno nel conteggio dell'ultimo, le future nel
+        // calendario. A parità di scadenza decide l'id dell'occorrenza.
+        conditions.push(
+          sql`not (${dueKey} is not null and ((${overdue} and exists (select 1 ${openSiblings} and ${siblingOverdue} and (${siblingDueKey} > ${dueKey} or (${siblingDueKey} = ${dueKey} and so.id > ${taskOccurrence.id})))) or (not ${overdue} and exists (select 1 ${openSiblings} and not ${siblingOverdue} and (${siblingDueKey} < ${dueKey} or (${siblingDueKey} = ${dueKey} and so.id < ${taskOccurrence.id}))))))`,
+        );
+      }
 
       if (filter.spaceId) {
         conditions.push(eq(task.spaceId, filter.spaceId));
@@ -332,6 +357,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
           ...taskViewColumns,
           dueKey: dueKey.as<Date | string | null>("due_key"),
           completedAt: completedAt.as<Date | string | null>("completed_at"),
+          earlierOpenCount: earlierOpenCount.as<number>("earlier_open_count"),
         })
         .from(task)
         .innerJoin(taskOccurrence, eq(taskOccurrence.taskId, task.id))
@@ -353,6 +379,7 @@ export function createTaskQueries({ db, clock }: TaskQueryDeps) {
           temporalState: schedule ? temporalState(schedule, view.status, now) : null,
           completedAt:
             view.status === "completed" && completed !== null ? new Date(completed) : null,
+          earlierOpenCount: Number(row.earlierOpenCount),
         };
       });
 

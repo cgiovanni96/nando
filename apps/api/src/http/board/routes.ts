@@ -42,7 +42,10 @@ export function createBoardRoutes(deps: ApiDeps, tasks: TaskModule) {
         "negli ultimi 7 giorni, dal più recente. `spaceId` limita a uno Space. Con `horizon` " +
         "(7, 15 o 30 giorni) resta solo la scadenza entro oggi + N − 1 giorni, valutata nella " +
         "timezone del Task: i task scaduti rientrano, quelli senza data sono nascosti; il " +
-        "filtro vale per ogni colonna. `skipped` e `cancelled` non tornano mai. Uno `status` " +
+        "filtro vale per ogni colonna. Nella colonna `open` una serie mostra solo l'ultima " +
+        "occorrenza in ritardo, con `earlierOpenCount` = le `open` della stessa serie con " +
+        "scadenza precedente, e la prima occorrenza non ancora scaduta; le altre restano nel " +
+        "calendario. `skipped` e `cancelled` non tornano mai. Uno `status` " +
         "o un `horizon` fuori elenco è un 400 `validation_error`. La paginazione usa `cursor` " +
         "e `limit` (default 50, massimo 100).",
       responses: {

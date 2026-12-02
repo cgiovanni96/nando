@@ -4,19 +4,26 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { useOccurrenceActions } from "@web/components/shared/occurrence/use-occurrence-actions";
+import { useSkipEarlier } from "@web/components/shared/occurrence/use-skip-earlier";
+import { SeriesMark } from "@web/components/shared/series/series-mark";
 import { formatLocalDate, formatTime } from "@web/lib/format/datetime";
 import { localToday } from "@web/lib/local-date";
 import type { AgendaItem } from "@web/lib/queries/agenda";
+import { taskLinkSearch } from "@web/lib/router/task-search";
 import classes from "./agenda-row.module.css";
 
 type AgendaRowProps = {
   item: AgendaItem;
   starts?: boolean;
+  /** Ritardi `open` precedenti della stessa serie raccolti in questa riga. */
+  earlier?: number;
 };
 
-export function AgendaRow({ item, starts = false }: AgendaRowProps) {
+export function AgendaRow({ item, starts = false, earlier = 0 }: AgendaRowProps) {
   const { t } = useTranslation();
-  const { complete, skip, pending } = useOccurrenceActions(item);
+  const { complete, skip, pending: actionPending } = useOccurrenceActions(item);
+  const skipEarlier = useSkipEarlier();
+  const pending = actionPending || skipEarlier.pending;
 
   const today = localToday();
   const dueLabel =
@@ -37,6 +44,7 @@ export function AgendaRow({ item, starts = false }: AgendaRowProps) {
       <Link
         to="/tasks/$taskId"
         params={{ taskId: item.id }}
+        search={taskLinkSearch(item)}
         title={item.title}
         className={`${classes.title} ${classes.link}`}
       >
@@ -48,6 +56,14 @@ export function AgendaRow({ item, starts = false }: AgendaRowProps) {
           {dueLabel}
         </Text>
       )}
+
+      <SeriesMark item={item} compact />
+
+      {earlier > 0 ? (
+        <Badge variant="light" size="xs" color="red">
+          {t("task.series.earlier", { count: earlier })}
+        </Badge>
+      ) : null}
 
       {item.status === "in_progress" ? (
         <Badge variant="light" size="xs" color="gray">
@@ -76,6 +92,15 @@ export function AgendaRow({ item, starts = false }: AgendaRowProps) {
           >
             {t("task.actions.skip")}
           </Menu.Item>
+          {earlier > 0 ? (
+            <Menu.Item
+              leftSection={<IconPlayerSkipForward size={16} stroke={1.6} />}
+              disabled={pending}
+              onClick={() => skipEarlier.skipEarlier(item)}
+            >
+              {t("task.series.skipEarlier", { count: earlier })}
+            </Menu.Item>
+          ) : null}
         </Menu.Dropdown>
       </Menu>
     </Group>

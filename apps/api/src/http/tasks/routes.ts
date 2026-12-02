@@ -12,6 +12,7 @@ import { createListTasksRoute } from "./operations/list-tasks/route";
 import { createMoveTaskRoute } from "./operations/move-task/route";
 import { createRestoreTaskRoute } from "./operations/restore-task/route";
 import { createSkipTaskRoute } from "./operations/skip-task/route";
+import { createSkipEarlierRoute } from "./operations/skip-earlier/route";
 import { createUpdateTaskRoute } from "./operations/update-task/route";
 import { createMarkTodoTaskRoute } from "./operations/mark-todo-task/route";
 import { createReopenTaskRoute } from "./operations/reopen-task/route";
@@ -46,6 +47,7 @@ export function createTaskRoutes(deps: ApiDeps, tasks: TaskModule) {
     .route("/", createCompleteTaskRoute(deps, tasks))
     .route("/", createReopenTaskRoute(deps, tasks))
     .route("/", createSkipTaskRoute(deps, tasks))
+    .route("/", createSkipEarlierRoute(deps, tasks))
     .route("/", createCancelTaskRoute(deps, tasks))
     .route("/", createDeleteTaskRoute(deps, tasks))
     .route("/", createRestoreTaskRoute(deps, tasks))

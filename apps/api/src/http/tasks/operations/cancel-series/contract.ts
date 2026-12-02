@@ -4,6 +4,7 @@ import { uuidV7Schema } from "@api/http/envelope";
 import {
   EXAMPLE_COMMAND_ID,
   EXAMPLE_RECURRENCE_RULE,
+  exampleRecurrence,
   EXAMPLE_TIMESTAMP,
   exampleSchedule,
   taskDtoFactory,
@@ -33,6 +34,7 @@ export const cancelledSeriesResponseExample = taskResponseSchema.parse({
   data: taskDtoFactory({
     schedule: exampleSchedule,
     recurrenceRule: EXAMPLE_RECURRENCE_RULE,
+    recurrence: exampleRecurrence,
     endedAt: EXAMPLE_TIMESTAMP,
     version: 3,
     updatedAt: EXAMPLE_TIMESTAMP,

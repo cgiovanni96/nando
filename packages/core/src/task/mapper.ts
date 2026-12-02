@@ -4,6 +4,7 @@ import type { Task, TaskStatus } from "./domain";
 import type { Schedule } from "./schedule";
 import type { TaskCommandDb } from "./ports";
 import { task, taskOccurrence } from "./schema";
+import { isFirstOccurrence } from "./series";
 
 /** Stato di un'occorrenza ancora aperta: la lettura preferisce queste righe. */
 const ACTIVE_STATUSES = ["open", "in_progress"] as const satisfies readonly TaskStatus[];
@@ -17,6 +18,13 @@ export const taskViewColumns = {
   endedAt: task.endedAt,
   title: task.title,
   status: taskOccurrence.status,
+  isException: taskOccurrence.isException,
+  recurrenceAt: taskOccurrence.recurrenceAt,
+  anchorAllDay: task.anchorAllDay,
+  anchorStartDate: task.anchorStartDate,
+  anchorEndDate: task.anchorEndDate,
+  anchorStartAt: task.anchorStartAt,
+  anchorEndAt: task.anchorEndAt,
   timeZone: task.timeZone,
   allDay: taskOccurrence.allDay,
   startDate: taskOccurrence.startDate,
@@ -40,6 +48,13 @@ export type TaskViewRow = {
   endedAt: Date | null;
   title: string;
   status: Task["status"];
+  isException: boolean;
+  recurrenceAt: Date | null;
+  anchorAllDay: boolean | null;
+  anchorStartDate: string | null;
+  anchorEndDate: string | null;
+  anchorStartAt: Date | null;
+  anchorEndAt: Date | null;
   timeZone: string;
   allDay: boolean;
   startDate: string | null;
@@ -129,6 +144,8 @@ export function anchorFromRow(row: AnchorColumnsRow): Schedule | null {
 }
 
 export function toTask(row: TaskViewRow): Task {
+  const anchor = row.recurrenceRule === null ? null : anchorFromRow(row);
+
   return {
     id: row.id,
     occurrenceId: row.occurrenceId,
@@ -137,6 +154,9 @@ export function toTask(row: TaskViewRow): Task {
     endedAt: row.endedAt,
     title: row.title,
     status: row.status,
+    isException: row.isException,
+    isFirstOccurrence:
+      anchor !== null && row.recurrenceAt !== null && isFirstOccurrence(anchor, row.recurrenceAt),
     schedule: scheduleFromRow(row),
     timeZone: row.timeZone,
     spaceId: row.spaceId,

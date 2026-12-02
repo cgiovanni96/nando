@@ -93,7 +93,8 @@ export function toCalendarEvent(item: AgendaItem): CalendarEvent {
   const { start, end } = eventTimes(item.schedule, kind);
 
   return {
-    id: item.id,
+    // L'id dell'occorrenza: le occorrenze di una serie condividono il task.
+    id: item.occurrenceId,
     title: item.title,
     start,
     end,

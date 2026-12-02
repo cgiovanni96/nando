@@ -26,8 +26,14 @@ export function compareAgendaItems(a: AgendaItem, b: AgendaItem): number {
 
 export type TodayGroupKey = "overdue" | "current" | "dueToday";
 
+/**
+ * Riga di Oggi: l'occorrenza e, sull'ultimo ritardo di una serie, quante
+ * occorrenze `open` precedenti della stessa serie raccoglie (ADR-0029).
+ */
+export type TodayEntry = { item: AgendaItem; earlier: number };
+
 /** `total` è la dimensione intera del gruppo, anche quando `items` è tagliato. */
-export type TodayGroup = { key: TodayGroupKey; total: number; items: AgendaItem[] };
+export type TodayGroup = { key: TodayGroupKey; total: number; items: TodayEntry[] };
 
 const TODAY_GROUP_KEYS: readonly TodayGroupKey[] = ["overdue", "current", "dueToday"];
 
@@ -48,19 +54,48 @@ function todayGroupKeyOf(item: AgendaItem, today: string): TodayGroupKey | null 
 }
 
 /**
+ * I ritardi `open` della stessa serie diventano una riga: la più recente, con
+ * il conteggio delle precedenti. Le `in_progress` restano righe proprie, perché
+ * «Salta le precedenti» non le tocca. L'ordine in ingresso è conservato.
+ */
+export function collapseSeries(items: AgendaItem[]): TodayEntry[] {
+  const latest = new Map<string, AgendaItem>();
+  const counts = new Map<string, number>();
+
+  for (const item of items) {
+    if (item.status !== "open") continue;
+
+    counts.set(item.seriesId, (counts.get(item.seriesId) ?? 0) + 1);
+    const current = latest.get(item.seriesId);
+    if (current === undefined || compareAgendaItems(current, item) < 0) {
+      latest.set(item.seriesId, item);
+    }
+  }
+
+  return items.flatMap((item) => {
+    if (item.status !== "open") return [{ item, earlier: 0 }];
+    if (latest.get(item.seriesId) !== item) return [];
+    return [{ item, earlier: (counts.get(item.seriesId) ?? 1) - 1 }];
+  });
+}
+
+/**
  * Tab Oggi: ritardi, in svolgimento e scadenze di oggi, sempre nell'ordine dei
- * tre gruppi. Tutto il resto resta fuori.
+ * tre gruppi. I ritardi di una serie stanno in una riga. Tutto il resto resta
+ * fuori.
  */
 export function groupToday(
   items: AgendaItem[],
   today: string,
 ): { groups: TodayGroup[]; total: number } {
   const groups: TodayGroup[] = TODAY_GROUP_KEYS.map((key) => {
-    const groupItems = items
+    const sorted = items
       .filter((item) => todayGroupKeyOf(item, today) === key)
       .toSorted(compareAgendaItems);
+    const entries =
+      key === "overdue" ? collapseSeries(sorted) : sorted.map((item) => ({ item, earlier: 0 }));
 
-    return { key, total: groupItems.length, items: groupItems };
+    return { key, total: entries.length, items: entries };
   });
 
   const total = groups.reduce((sum, group) => sum + group.total, 0);

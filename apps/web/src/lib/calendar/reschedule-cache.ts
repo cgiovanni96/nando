@@ -37,7 +37,7 @@ export function withSchedule(task: Schedulable, schedule: ScheduleInput): Agenda
 }
 
 /**
- * Mette `moved` al posto della voce con lo stesso id; se manca la aggiunge solo
+ * Mette `moved` al posto della voce con la stessa occorrenza; se manca la aggiunge solo
  * quando cade nell'intervallo mostrato. L'array in ingresso non viene mutato.
  */
 export function placeInCalendar(
@@ -45,8 +45,8 @@ export function placeInCalendar(
   moved: AgendaItem,
   range: { from: string; to: string },
 ): AgendaItem[] {
-  if (items.some((item) => item.id === moved.id)) {
-    return items.map((item) => (item.id === moved.id ? moved : item));
+  if (items.some((item) => item.occurrenceId === moved.occurrenceId)) {
+    return items.map((item) => (item.occurrenceId === moved.occurrenceId ? moved : item));
   }
 
   const start = moved.startDate ?? moved.dueDate;

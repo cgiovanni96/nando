@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ScopeDialog } from "@web/components/shared/series/scope-dialog";
 import { toCalendarEvent, viewRange } from "@web/lib/calendar/agenda-event";
 import type { CalendarView } from "@web/lib/calendar/agenda-event";
 import { planSchedule } from "@web/lib/calendar/schedule-move";
@@ -21,6 +22,9 @@ import { useReschedule } from "./use-reschedule";
 
 const NO_ITEMS: AgendaItem[] = [];
 
+/** Spostamento di un'occorrenza di una serie in attesa dello scope. */
+type PendingMove = { item: AgendaItem; schedule: ScheduleInput };
+
 // `56.25em` è il confine del mock: sotto, un task si sposta dalla sua pagina.
 const DRAG_QUERY = "(min-width: 56.25em) and (pointer: fine)";
 
@@ -36,6 +40,7 @@ export function CalendarBoard() {
   const [date, setDate] = useState(localToday);
   const [selection, setSelection] = useState<OccurrenceSelection | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
 
   const calendar = useQuery({
     ...calendarQueryOptions(viewRange(view, date)),
@@ -75,15 +80,23 @@ export function CalendarBoard() {
 
   const canDragItem = useCallback(
     (item: AgendaItem) =>
-      (item.status === "open" || item.status === "in_progress") && !isPending(item.id),
+      (item.status === "open" || item.status === "in_progress") && !isPending(item.occurrenceId),
     [isPending],
   );
 
-  const canDragTask = useCallback((taskId: string) => !isPending(taskId), [isPending]);
+  const canDragTask = useCallback((occurrenceId: string) => !isPending(occurrenceId), [isPending]);
 
+  // Drag e resize di un'occorrenza di una serie chiedono lo scope (ADR-0029):
+  // l'evento resta dov'era finché non si sceglie, e «Annulla» non cambia nulla.
   const onReschedule = useCallback(
     (item: AgendaItem, schedule: ScheduleInput) => {
       setSelection(null);
+
+      if (item.recurrenceRule !== null) {
+        setPendingMove({ item, schedule });
+        return;
+      }
+
       reschedule(item, schedule);
     },
     [reschedule],
@@ -150,6 +163,17 @@ export function CalendarBoard() {
       </Flex>
 
       <OccurrencePopover selection={selection} onClose={onClose} />
+
+      <ScopeDialog
+        title={pendingMove?.item.title ?? null}
+        change="schedule"
+        firstOccurrence={pendingMove?.item.isFirstOccurrence ?? false}
+        onCancel={() => setPendingMove(null)}
+        onApply={(scope) => {
+          if (pendingMove !== null) reschedule(pendingMove.item, pendingMove.schedule, scope);
+          setPendingMove(null);
+        }}
+      />
     </Stack>
   );
 }

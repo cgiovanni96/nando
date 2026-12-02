@@ -1,3 +1,4 @@
+import { IconRepeat } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 
 import type { CalendarEvent } from "@web/lib/calendar/agenda-event";
@@ -39,6 +40,9 @@ export function EventBody({ event }: { event: CalendarEvent }) {
       >
         {event.title}
       </span>
+      {item.recurrence === null ? null : (
+        <IconRepeat size={12} stroke={1.6} aria-hidden className={classes.repeat} />
+      )}
       {key === null ? null : <span className={classes.muted}>{t(key)}</span>}
     </span>
   );

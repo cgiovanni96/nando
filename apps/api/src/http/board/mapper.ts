@@ -11,5 +11,6 @@ export function toBoardItemDto(entry: BoardEntry): BoardItemDto {
     dueDate: entry.dueDate,
     temporalState: entry.temporalState,
     completedAt: entry.completedAt?.toISOString() ?? null,
+    earlierOpenCount: entry.earlierOpenCount,
   };
 }

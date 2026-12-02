@@ -3,6 +3,16 @@ import type { InferRequestType } from "hono/client";
 
 import { toApiError } from "@web/lib/api-error";
 import { browserApiClient } from "@web/lib/browser-api-client";
+import type { TaskDetail } from "@web/lib/queries/tasks";
+
+/**
+ * Le route dei comandi rispondono attraverso l'idempotenza e il client non ne
+ * deduce il body: il task è quello del dettaglio, già derivato dal contract.
+ */
+export type TaskCommandResponse = { ok: true; data: TaskDetail };
+
+/** Body di «Salta le precedenti»: l'occorrenza indicata e quante ne sono saltate. */
+export type SkipEarlierResponse = { ok: true; data: { task: TaskDetail; skippedCount: number } };
 
 /** Body del comando, derivato dal contract della route: nessuna seconda copia. */
 export type CreateTaskInput = InferRequestType<typeof browserApiClient.api.tasks.$post>["json"];
@@ -26,7 +36,11 @@ type DeleteTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["delete
 type MoveTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["move"]["$post"];
 type UpdateTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["update"]["$post"];
 
+type SkipTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["skip"]["$post"];
+
 export type TaskCommandInput = InferRequestType<DeleteTaskEndpoint>["json"];
+/** Comando su un'occorrenza: `occurrenceId` è obbligatorio su una serie. */
+export type OccurrenceCommandInput = InferRequestType<SkipTaskEndpoint>["json"];
 export type MoveTaskInput = InferRequestType<MoveTaskEndpoint>["json"];
 export type UpdateTaskInput = InferRequestType<UpdateTaskEndpoint>["json"];
 
@@ -57,14 +71,20 @@ export async function updateTask({ taskId, input }: { taskId: string; input: Upd
     throw await toApiError(response, "Non è stato possibile salvare il task.");
   }
 
-  return response.json();
+  return (await response.json()) as TaskCommandResponse;
 }
 
 export const updateTaskMutationOptions = mutationOptions({
   mutationFn: updateTask,
 });
 
-export async function completeTask({ taskId, input }: { taskId: string; input: TaskCommandInput }) {
+export async function completeTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: OccurrenceCommandInput;
+}) {
   const response = await browserApiClient.api.tasks[":taskId"].complete.$post({
     param: { taskId },
     json: input,
@@ -81,7 +101,13 @@ export const completeTaskMutationOptions = mutationOptions({
   mutationFn: completeTask,
 });
 
-export async function skipTask({ taskId, input }: { taskId: string; input: TaskCommandInput }) {
+export async function skipTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: OccurrenceCommandInput;
+}) {
   const response = await browserApiClient.api.tasks[":taskId"].skip.$post({
     param: { taskId },
     json: input,
@@ -98,7 +124,13 @@ export const skipTaskMutationOptions = mutationOptions({
   mutationFn: skipTask,
 });
 
-export async function cancelTask({ taskId, input }: { taskId: string; input: TaskCommandInput }) {
+export async function cancelTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: OccurrenceCommandInput;
+}) {
   const response = await browserApiClient.api.tasks[":taskId"].cancel.$post({
     param: { taskId },
     json: input,
@@ -152,7 +184,13 @@ export const restoreTaskMutationOptions = mutationOptions({
 type ReopenTaskEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["reopen"]["$post"];
 export type ReopenTaskInput = InferRequestType<ReopenTaskEndpoint>["json"];
 
-export async function startTask({ taskId, input }: { taskId: string; input: TaskCommandInput }) {
+export async function startTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: OccurrenceCommandInput;
+}) {
   const response = await browserApiClient.api.tasks[":taskId"].start.$post({
     param: { taskId },
     json: input,
@@ -169,7 +207,13 @@ export const startTaskMutationOptions = mutationOptions({
   mutationFn: startTask,
 });
 
-export async function markTodoTask({ taskId, input }: { taskId: string; input: TaskCommandInput }) {
+export async function markTodoTask({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: OccurrenceCommandInput;
+}) {
   const response = await browserApiClient.api.tasks[":taskId"].todo.$post({
     param: { taskId },
     json: input,
@@ -229,7 +273,7 @@ export async function rescheduleTask({
     throw await toApiError(response, "Non è stato possibile modificare la serie.");
   }
 
-  return response.json();
+  return (await response.json()) as TaskCommandResponse;
 }
 
 export const rescheduleTaskMutationOptions = mutationOptions({
@@ -263,4 +307,86 @@ export async function setTaskReminder({
 
 export const setTaskReminderMutationOptions = mutationOptions({
   mutationFn: setTaskReminder,
+});
+
+type SetRecurrenceEndpoint =
+  (typeof browserApiClient.api.tasks)[":taskId"]["set-recurrence"]["$post"];
+type RemoveRecurrenceEndpoint =
+  (typeof browserApiClient.api.tasks)[":taskId"]["remove-recurrence"]["$post"];
+type SkipEarlierEndpoint = (typeof browserApiClient.api.tasks)[":taskId"]["skip-earlier"]["$post"];
+
+export type SetRecurrenceInput = InferRequestType<SetRecurrenceEndpoint>["json"];
+export type RemoveRecurrenceInput = InferRequestType<RemoveRecurrenceEndpoint>["json"];
+export type SkipEarlierInput = InferRequestType<SkipEarlierEndpoint>["json"];
+
+/** Trasforma un task una tantum in serie: la sua occorrenza diventa la prima. */
+export async function setTaskRecurrence({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: SetRecurrenceInput;
+}) {
+  const response = await browserApiClient.api.tasks[":taskId"]["set-recurrence"].$post({
+    param: { taskId },
+    json: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, "Non è stato possibile creare la serie.");
+  }
+
+  return (await response.json()) as TaskCommandResponse;
+}
+
+export const setTaskRecurrenceMutationOptions = mutationOptions({
+  mutationFn: setTaskRecurrence,
+});
+
+/** Toglie la regola: le future aperte, tranne la prossima, diventano annullate. */
+export async function removeTaskRecurrence({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: RemoveRecurrenceInput;
+}) {
+  const response = await browserApiClient.api.tasks[":taskId"]["remove-recurrence"].$post({
+    param: { taskId },
+    json: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, "Non è stato possibile togliere la regola.");
+  }
+
+  return (await response.json()) as TaskCommandResponse;
+}
+
+export const removeTaskRecurrenceMutationOptions = mutationOptions({
+  mutationFn: removeTaskRecurrence,
+});
+
+/** «Salta le precedenti»: la risposta dice quante occorrenze sono state saltate. */
+export async function skipEarlierOccurrences({
+  taskId,
+  input,
+}: {
+  taskId: string;
+  input: SkipEarlierInput;
+}) {
+  const response = await browserApiClient.api.tasks[":taskId"]["skip-earlier"].$post({
+    param: { taskId },
+    json: input,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response, "Non è stato possibile saltare le precedenti.");
+  }
+
+  return (await response.json()) as SkipEarlierResponse;
+}
+
+export const skipEarlierMutationOptions = mutationOptions({
+  mutationFn: skipEarlierOccurrences,
 });

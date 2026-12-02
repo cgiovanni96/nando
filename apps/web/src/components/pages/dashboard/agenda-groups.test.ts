@@ -4,6 +4,7 @@ import type { AgendaItem } from "@web/lib/queries/agenda";
 import {
   NEXT_DAYS,
   type TodayGroup,
+  collapseSeries,
   groupNextDays,
   groupToday,
   limitGroups,
@@ -17,6 +18,9 @@ const baseItem: AgendaItem = {
   occurrenceId: "0199a4c2-7a10-7000-8000-000000000302",
   seriesId: "0199a4c2-7a10-7000-8000-000000000301",
   recurrenceRule: null,
+  recurrence: null,
+  isException: false,
+  isFirstOccurrence: false,
   endedAt: null,
   reminderMode: "default",
   reminderOffsetMinutes: null,
@@ -35,8 +39,10 @@ const baseItem: AgendaItem = {
   startDate: null,
 };
 
+/** Ogni voce è un task a sé, salvo una serie esplicita. */
 function item(overrides: Partial<AgendaItem> = {}): AgendaItem {
-  return { ...baseItem, ...overrides };
+  const id = overrides.id ?? baseItem.id;
+  return { ...baseItem, seriesId: id, occurrenceId: `${id}-occurrence`, ...overrides };
 }
 
 function allDaySchedule(from: string | null, to: string) {
@@ -49,9 +55,21 @@ function timedSchedule(to: string) {
 
 function threeGroups(): TodayGroup[] {
   return [
-    { key: "overdue", total: 3, items: ["a1", "a2", "a3"].map((id) => item({ id })) },
-    { key: "current", total: 3, items: ["b1", "b2", "b3"].map((id) => item({ id })) },
-    { key: "dueToday", total: 3, items: ["c1", "c2", "c3"].map((id) => item({ id })) },
+    {
+      key: "overdue",
+      total: 3,
+      items: ["a1", "a2", "a3"].map((id) => ({ item: item({ id }), earlier: 0 })),
+    },
+    {
+      key: "current",
+      total: 3,
+      items: ["b1", "b2", "b3"].map((id) => ({ item: item({ id }), earlier: 0 })),
+    },
+    {
+      key: "dueToday",
+      total: 3,
+      items: ["c1", "c2", "c3"].map((id) => ({ item: item({ id }), earlier: 0 })),
+    },
   ];
 }
 
@@ -75,7 +93,7 @@ describe("groupToday", () => {
     );
 
     expect(result.groups.map((group) => group.key)).toEqual(["overdue", "current", "dueToday"]);
-    expect(result.groups.map((group) => group.items.map((entry) => entry.id))).toEqual([
+    expect(result.groups.map((group) => group.items.map((entry) => entry.item.id))).toEqual([
       ["overdue"],
       ["current"],
       ["due-today"],
@@ -99,7 +117,7 @@ describe("groupToday", () => {
 
     const overdue = result.groups.find((group) => group.key === "overdue");
 
-    expect(overdue?.items.map((entry) => entry.id)).toEqual(["started-late", "open-late"]);
+    expect(overdue?.items.map((entry) => entry.item.id)).toEqual(["started-late", "open-late"]);
   });
 
   it("orders a group by due date, timings before all-day entries, then title", () => {
@@ -126,7 +144,61 @@ describe("groupToday", () => {
 
     const overdue = result.groups.find((group) => group.key === "overdue");
 
-    expect(overdue?.items.map((entry) => entry.id)).toEqual(["earlier", "timed", "all-day"]);
+    expect(overdue?.items.map((entry) => entry.item.id)).toEqual(["earlier", "timed", "all-day"]);
+  });
+});
+
+describe("collapseSeries", () => {
+  const SERIES = "0199a4c2-7a10-7000-8000-000000000999";
+
+  function late(id: string, dueDate: string, status: AgendaItem["status"] = "open") {
+    return item({
+      id,
+      seriesId: SERIES,
+      status,
+      temporalState: "overdue",
+      dueDate,
+      schedule: allDaySchedule(null, dueDate),
+    });
+  }
+
+  it("keeps the latest open delay of a series with the count of the earlier ones", () => {
+    const entries = collapseSeries([
+      late("d1", "2026-11-08"),
+      late("d2", "2026-11-09"),
+      item({ id: "other", temporalState: "overdue", dueDate: "2026-11-10" }),
+      late("d3", "2026-11-11"),
+    ]);
+
+    expect(entries.map((entry) => [entry.item.id, entry.earlier])).toEqual([
+      ["other", 0],
+      ["d3", 2],
+    ]);
+  });
+
+  it("leaves an in_progress delay as its own row, outside the count", () => {
+    const entries = collapseSeries([
+      late("started", "2026-11-08", "in_progress"),
+      late("d1", "2026-11-09"),
+      late("d2", "2026-11-10"),
+    ]);
+
+    expect(entries.map((entry) => [entry.item.id, entry.earlier])).toEqual([
+      ["started", 0],
+      ["d2", 1],
+    ]);
+  });
+
+  it("groups the overdue section of Oggi by series", () => {
+    const result = groupToday(
+      [late("d1", "2026-11-09"), late("d2", "2026-11-10"), late("d3", "2026-11-11")],
+      TODAY,
+    );
+    const overdue = result.groups.find((group) => group.key === "overdue");
+
+    expect(overdue?.total).toBe(1);
+    expect(overdue?.items.map((entry) => [entry.item.id, entry.earlier])).toEqual([["d3", 2]]);
+    expect(result.total).toBe(1);
   });
 });
 

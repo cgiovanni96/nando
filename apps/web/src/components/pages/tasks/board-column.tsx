@@ -7,15 +7,17 @@ import { boardColumnQueryOptions } from "@web/lib/queries/board";
 import type { BoardFilter, BoardItem, BoardStatus } from "@web/lib/queries/board";
 import { BOARD_TASK_DRAG_TYPE, BoardCard } from "./board-card";
 import classes from "./board-column.module.css";
+import type { BoardMoveItem } from "./use-board-move";
 
 type BoardColumnProps = {
   status: BoardStatus;
   filter: BoardFilter;
-  onMove: (item: Pick<BoardItem, "id" | "status">, to: BoardStatus) => void;
+  onMove: (item: BoardMoveItem, to: BoardStatus) => void;
+  onSkipEarlier: (item: BoardItem) => void;
   pending: boolean;
 };
 
-type BoardDrag = { id: string; status: BoardStatus };
+type BoardDrag = { id: string; occurrenceId: string; status: BoardStatus };
 
 const NO_ITEMS: BoardItem[] = [];
 const SKELETONS = [0, 1, 2];
@@ -32,9 +34,9 @@ function parseBoardDrag(raw: string): BoardDrag | null {
 
   if (typeof value !== "object" || value === null) return null;
 
-  const candidate = value as { id?: unknown; status?: unknown };
+  const candidate = value as { id?: unknown; occurrenceId?: unknown; status?: unknown };
 
-  if (typeof candidate.id !== "string") return null;
+  if (typeof candidate.id !== "string" || typeof candidate.occurrenceId !== "string") return null;
 
   if (
     candidate.status !== "open" &&
@@ -44,10 +46,10 @@ function parseBoardDrag(raw: string): BoardDrag | null {
     return null;
   }
 
-  return { id: candidate.id, status: candidate.status };
+  return { id: candidate.id, occurrenceId: candidate.occurrenceId, status: candidate.status };
 }
 
-export function BoardColumn({ status, filter, onMove, pending }: BoardColumnProps) {
+export function BoardColumn({ status, filter, onMove, onSkipEarlier, pending }: BoardColumnProps) {
   const { t } = useTranslation();
   const [over, setOver] = useState(false);
   const column = useQuery(boardColumnQueryOptions(status, filter));
@@ -128,7 +130,13 @@ export function BoardColumn({ status, filter, onMove, pending }: BoardColumnProp
         {column.isSuccess && items.length > 0 ? (
           <Stack gap="xs">
             {items.map((item) => (
-              <BoardCard key={item.id} item={item} onMove={onMove} pending={pending} />
+              <BoardCard
+                key={item.occurrenceId}
+                item={item}
+                onMove={onMove}
+                onSkipEarlier={onSkipEarlier}
+                pending={pending}
+              />
             ))}
           </Stack>
         ) : null}

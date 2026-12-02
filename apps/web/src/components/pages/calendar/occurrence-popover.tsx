@@ -51,7 +51,12 @@ export function OccurrencePopover({ selection, onClose }: OccurrencePopoverProps
       returnFocus
     >
       <Popover.Target>
-        <Box key={item?.id ?? "empty"} {...anchor} aria-hidden className={classes.anchor} />
+        <Box
+          key={item?.occurrenceId ?? "empty"}
+          {...anchor}
+          aria-hidden
+          className={classes.anchor}
+        />
       </Popover.Target>
 
       <Popover.Dropdown p={0}>

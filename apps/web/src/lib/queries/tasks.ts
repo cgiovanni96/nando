@@ -37,10 +37,10 @@ export const deletedTasksQueryOptions = queryOptions({
   staleTime: 30_000,
 });
 
-async function fetchTask(taskId: string): Promise<TaskDetail> {
+async function fetchTask(taskId: string, occurrenceId: string | null): Promise<TaskDetail> {
   const response = await browserApiClient.api.tasks[":taskId"].$get({
     param: { taskId },
-    query: {},
+    query: occurrenceId === null ? {} : { occurrenceId },
   });
 
   if (!response.ok) {
@@ -54,12 +54,13 @@ async function fetchTask(taskId: string): Promise<TaskDetail> {
 
 /**
  * Dettaglio del task: dentro la finestra di grazia il server restituisce anche
- * i cancellati, con `deletedAt` e `restorableUntil`.
+ * i cancellati, con `deletedAt` e `restorableUntil`. Su una serie
+ * `occurrenceId` sceglie l'occorrenza; senza, il server dà la prima aperta.
  */
-export function taskQueryOptions(taskId: string) {
+export function taskQueryOptions(taskId: string, occurrenceId: string | null = null) {
   return queryOptions({
-    queryKey: ["tasks", "detail", taskId] as const,
-    queryFn: () => fetchTask(taskId),
+    queryKey: ["tasks", "detail", taskId, occurrenceId] as const,
+    queryFn: () => fetchTask(taskId, occurrenceId),
     staleTime: 30_000,
   });
 }
@@ -71,10 +72,13 @@ type TaskHistoryResponse = InferResponseType<
 
 export type TaskHistoryEntry = TaskHistoryResponse["data"]["items"][number];
 
-async function fetchTaskHistory(taskId: string): Promise<TaskHistoryEntry[]> {
+async function fetchTaskHistory(
+  taskId: string,
+  occurrenceId: string | null,
+): Promise<TaskHistoryEntry[]> {
   const response = await browserApiClient.api.tasks[":taskId"].history.$get({
     param: { taskId },
-    query: {},
+    query: occurrenceId === null ? {} : { occurrenceId },
   });
 
   if (!response.ok) {
@@ -87,10 +91,10 @@ async function fetchTaskHistory(taskId: string): Promise<TaskHistoryEntry[]> {
 }
 
 /** Storico dell'occorrenza: completamenti, riaperture, skip e cancel. */
-export function taskHistoryQueryOptions(taskId: string) {
+export function taskHistoryQueryOptions(taskId: string, occurrenceId: string | null = null) {
   return queryOptions({
-    queryKey: ["tasks", "history", taskId] as const,
-    queryFn: () => fetchTaskHistory(taskId),
+    queryKey: ["tasks", "history", taskId, occurrenceId] as const,
+    queryFn: () => fetchTaskHistory(taskId, occurrenceId),
     staleTime: 30_000,
   });
 }

@@ -27,7 +27,7 @@ export function NextDaysPanel({ days }: NextDaysPanelProps) {
           <Stack gap={0}>
             {day.entries.map((entry) => (
               <AgendaRow
-                key={`${entry.item.id}-${entry.starts ? "start" : "due"}`}
+                key={`${entry.item.occurrenceId}-${entry.starts ? "start" : "due"}`}
                 item={entry.item}
                 starts={entry.starts}
               />

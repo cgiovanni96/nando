@@ -7,6 +7,7 @@ import { taskHistoryQueryOptions } from "@web/lib/queries/tasks";
 
 type TaskHistoryProps = {
   taskId: string;
+  occurrenceId: string;
 };
 
 /**
@@ -14,9 +15,9 @@ type TaskHistoryProps = {
  * voci proprie. Un completamento annullato resta visibile accanto alla sua
  * riapertura.
  */
-export function TaskHistory({ taskId }: TaskHistoryProps) {
+export function TaskHistory({ taskId, occurrenceId }: TaskHistoryProps) {
   const { t } = useTranslation();
-  const history = useQuery(taskHistoryQueryOptions(taskId));
+  const history = useQuery(taskHistoryQueryOptions(taskId, occurrenceId));
 
   return (
     <Stack gap="xs">

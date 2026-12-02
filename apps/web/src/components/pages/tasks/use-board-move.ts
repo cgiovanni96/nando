@@ -15,9 +15,12 @@ import type { BoardItem, BoardStatus } from "@web/lib/queries/board";
 import { boardCommand } from "./board-move";
 
 export type BoardMove = {
-  move: (item: Pick<BoardItem, "id" | "status">, to: BoardStatus) => void;
+  move: (item: BoardMoveItem, to: BoardStatus) => void;
   pending: boolean;
 };
+
+/** La card spostata: task, occorrenza e colonna di partenza. */
+export type BoardMoveItem = Pick<BoardItem, "id" | "occurrenceId" | "status">;
 
 /** Stato attivo di provenienza: «Annulla» riapre da dove si era partiti. */
 type PreviousStatus = "open" | "in_progress";
@@ -85,12 +88,13 @@ export function useBoardMove(): BoardMove {
     onError: notifyError,
   });
 
-  function move(item: Pick<BoardItem, "id" | "status">, to: BoardStatus) {
+  function move(item: BoardMoveItem, to: BoardStatus) {
     const { status } = item;
 
     if (status !== "open" && status !== "in_progress" && status !== "completed") return;
 
     const command = boardCommand(status, to);
+    const occurrenceInput = () => ({ commandId: newCommandId(), occurrenceId: item.occurrenceId });
 
     if (command === null) return;
 
@@ -99,7 +103,7 @@ export function useBoardMove(): BoardMove {
         // Ogni card ricorda il proprio stato: «Annulla» riapre questo task, non l'ultimo spostato.
         const previous: PreviousStatus = status === "in_progress" ? "in_progress" : "open";
         complete.mutate(
-          { taskId: item.id, input: { commandId: newCommandId() } },
+          { taskId: item.id, input: occurrenceInput() },
           {
             // «Annulla» è una rettifica (ADR-0004): riapre allo stato di prima.
             onSuccess: () => {
@@ -107,7 +111,7 @@ export function useBoardMove(): BoardMove {
                 notifications.hide(id);
                 reopen.mutate({
                   taskId: item.id,
-                  input: { commandId: newCommandId(), to: previous },
+                  input: { ...occurrenceInput(), to: previous },
                 });
               });
             },
@@ -116,13 +120,13 @@ export function useBoardMove(): BoardMove {
         return;
       }
       case "start":
-        start.mutate({ taskId: item.id, input: { commandId: newCommandId() } });
+        start.mutate({ taskId: item.id, input: occurrenceInput() });
         return;
       case "todo":
-        todo.mutate({ taskId: item.id, input: { commandId: newCommandId() } });
+        todo.mutate({ taskId: item.id, input: occurrenceInput() });
         return;
       case "reopen":
-        reopen.mutate({ taskId: item.id, input: { commandId: newCommandId(), to: command.to } });
+        reopen.mutate({ taskId: item.id, input: { ...occurrenceInput(), to: command.to } });
         return;
     }
   }

@@ -11,15 +11,19 @@ import {
   TextInput,
   ThemeIcon,
   Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
-import { IconCalendarEvent, IconCircleDot, IconFolder } from "@tabler/icons-react";
+import { IconCalendarEvent, IconCircleDot, IconFolder, IconRepeat } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { showCompleteToast } from "@web/components/shared/occurrence/complete-toast";
+import { RecurrenceDialog } from "@web/components/shared/series/recurrence-dialog";
+import { ScopeDialog } from "@web/components/shared/series/scope-dialog";
 import { ApiError } from "@web/lib/api-error";
 import { newCommandId } from "@web/lib/ids";
 import {
@@ -33,6 +37,8 @@ import {
 } from "@web/lib/mutations/tasks";
 import type { SpaceOption } from "@web/lib/queries/spaces";
 import type { TaskDetail } from "@web/lib/queries/tasks";
+import { draftFromRecurrence } from "@web/lib/recurrence/recurrence-draft";
+import { formatRecurrenceLabel } from "@web/lib/recurrence/recurrence-label";
 import {
   draftFromSchedule,
   draftViolation,
@@ -43,6 +49,7 @@ import { ScheduleField } from "./schedule-field";
 import { STATUS_ORDER, statusCommand, type TaskStatus } from "./task-status";
 import { TaskActionsMenu } from "./task-actions-menu";
 import classes from "./task-page.module.css";
+import { useSeriesEdit } from "./use-series-edit";
 
 type TaskFormValues = {
   title: string;
@@ -62,6 +69,10 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
   const queryClient = useQueryClient();
   const commandId = useRef<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  const isSeries = task.recurrenceRule !== null;
+  const series = useSeriesEdit(task, () => {
+    commandId.current = null;
+  });
 
   const form = useForm<TaskFormValues>({
     mode: "uncontrolled",
@@ -73,7 +84,11 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
     validate: {
       title: (value) => (value.trim() ? null : t("task.form.emptyTitle")),
       schedule: (value) =>
-        draftViolation(value) === "endBeforeStart" ? t("task.due.endBeforeStart") : null,
+        draftViolation(value) === "endBeforeStart"
+          ? t("task.due.endBeforeStart")
+          : isSeries && scheduleFromDraft(value, task.timeZone) === null
+            ? t("task.due.seriesRequired")
+            : null,
     },
     onValuesChange: () => {
       commandId.current = null;
@@ -152,30 +167,12 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
       invalidateTask();
       // «Annulla» è una rettifica (ADR-0004): riapre allo stato di prima.
       const previous = task.status === "in_progress" ? "in_progress" : "open";
-      const id = notifications.show({
-        message: (
-          <Group gap="sm" justify="space-between" wrap="nowrap">
-            <Text size="sm">{t("task.actions.completed")}</Text>
-            <Button
-              size="compact-xs"
-              variant="subtle"
-              onClick={() => {
-                notifications.hide(id);
-                reopen.mutate({
-                  taskId: task.id,
-                  input: { commandId: newCommandId(), to: previous },
-                });
-              }}
-            >
-              {t("task.actions.undo")}
-            </Button>
-          </Group>
-        ),
-        color: "gray",
-        withCloseButton: false,
-        autoClose: 6000,
-        p: "sm",
-        radius: "sm",
+      const id = showCompleteToast(() => {
+        notifications.hide(id);
+        reopen.mutate({
+          taskId: task.id,
+          input: { ...occurrenceInput(), to: previous },
+        });
       });
     },
   });
@@ -202,12 +199,17 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
     disabled: value !== task.status && statusCommand(task.status, value) === null,
   }));
 
+  /** Ogni comando di stato indirizza l'occorrenza mostrata. */
+  function occurrenceInput() {
+    return { commandId: newCommandId(), occurrenceId: task.occurrenceId };
+  }
+
   function completeTask() {
-    complete.mutate({ taskId: task.id, input: { commandId: newCommandId() } });
+    complete.mutate({ taskId: task.id, input: occurrenceInput() });
   }
 
   function skipTask() {
-    skip.mutate({ taskId: task.id, input: { commandId: newCommandId() } });
+    skip.mutate({ taskId: task.id, input: occurrenceInput() });
   }
 
   function changeStatus(value: string | null) {
@@ -216,7 +218,7 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
     if (!command) return;
 
     const taskId = task.id;
-    const input = { commandId: newCommandId() };
+    const input = occurrenceInput();
     switch (command.kind) {
       case "start":
         return start.mutate({ taskId, input });
@@ -244,11 +246,24 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
     const id = commandId.current ?? newCommandId();
     commandId.current = id;
     const values = form.getValues();
+    const schedule = scheduleFromDraft(values.schedule, task.timeZone);
+
+    // L'orario di una serie si cambia con lo scope (ADR-0029): il dialog chiede
+    // quale, e titolo e Space cambiati si salvano prima con update.
+    if (isSeries && schedule !== null && form.isDirty("schedule")) {
+      const contentDirty = form.isDirty("title") || form.isDirty("spaceId");
+      series.requestSchedule(
+        schedule,
+        contentDirty ? { title: values.title.trim(), spaceId: values.spaceId } : null,
+      );
+      return;
+    }
 
     update.mutate({
       taskId: task.id,
       input: {
         commandId: id,
+        occurrenceId: task.occurrenceId,
         expectedVersion: task.version,
         title: values.title.trim(),
         spaceId: values.spaceId,
@@ -270,7 +285,11 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
     save();
   }
 
-  const disabled = readOnly || update.isPending;
+  const disabled = readOnly || update.isPending || series.pending;
+  const scheduleDraft = draftFromSchedule(task.schedule, task.timeZone);
+  const startDate = scheduleDraft.start?.date ?? scheduleDraft.end?.date ?? null;
+  const ruleLabel = formatRecurrenceLabel(t, task.recurrence?.label ?? null);
+  const ruleLocked = disabled || form.isDirty() || task.deletedAt !== null;
 
   const statusSelect = (
     <Select
@@ -368,6 +387,29 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
           </PropertyRow>
 
           <PropertyRow
+            icon={<IconRepeat size={16} stroke={1.6} />}
+            label={t("task.properties.repeats")}
+          >
+            <Group gap="xs" wrap="nowrap">
+              <UnstyledButton
+                type="button"
+                onClick={series.openRule}
+                disabled={ruleLocked}
+                className={classes.ruleButton}
+              >
+                {ruleLabel}
+              </UnstyledButton>
+              {task.isException ? (
+                <Tooltip label={t("task.series.exceptionHint")}>
+                  <Badge variant="light" size="xs" color="gray">
+                    {t("task.series.exception")}
+                  </Badge>
+                </Tooltip>
+              ) : null}
+            </Group>
+          </PropertyRow>
+
+          <PropertyRow
             icon={<IconFolder size={16} stroke={1.6} />}
             label={t("task.properties.space")}
           >
@@ -410,6 +452,25 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
           </Alert>
         ) : null}
       </Stack>
+
+      <RecurrenceDialog
+        opened={series.ruleOpened}
+        initial={draftFromRecurrence(task.recurrence, startDate)}
+        startDate={startDate}
+        isSeries={isSeries}
+        pending={series.pending}
+        onClose={series.closeRule}
+        onSave={series.saveRule}
+      />
+
+      <ScopeDialog
+        title={series.scope === null ? null : task.title}
+        change={series.scope?.change ?? "schedule"}
+        firstOccurrence={series.scope?.firstOccurrence ?? false}
+        pending={series.pending}
+        onCancel={series.cancelScope}
+        onApply={series.applyScope}
+      />
     </form>
   );
 }
