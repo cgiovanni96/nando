@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useSkipEarlier } from "@web/components/shared/occurrence/use-skip-earlier";
 import { BOARD_COLUMNS } from "@web/lib/queries/board";
 import type { BoardFilter, BoardHorizon } from "@web/lib/queries/board";
 import { spaceOptionsQueryOptions } from "@web/lib/queries/spaces";
@@ -22,6 +23,7 @@ export function TasksPage() {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<BoardFilter>({ spaceId: null, horizon: "all" });
   const { move, pending } = useBoardMove();
+  const skipEarlier = useSkipEarlier();
   const spaces = useQuery(spaceOptionsQueryOptions);
 
   const spaceData: SpaceOption[] = [
@@ -78,7 +80,8 @@ export function TasksPage() {
             status={status}
             filter={filter}
             onMove={move}
-            pending={pending}
+            onSkipEarlier={skipEarlier.skipEarlier}
+            pending={pending || skipEarlier.pending}
           />
         ))}
       </SimpleGrid>

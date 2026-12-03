@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Clock, DomainError, Result } from "@nando/kernel";
 import { err, ok } from "@nando/kernel";
 
@@ -27,7 +27,8 @@ import {
 } from "./mapper";
 import type { TaskCommandDb, TaskDatabase, TaskEventOutbox, TaskSpacePort } from "./ports";
 import { parseRecurrenceRule, serializeRecurrenceRule, type RecurrenceRule } from "./recurrence";
-import { buildSchedule, type Schedule, type ScheduleInput } from "./schedule";
+import { overdueAt } from "./reminders";
+import { buildSchedule, temporalState, type Schedule, type ScheduleInput } from "./schedule";
 import {
   continuationRule,
   isFirstOccurrence,
@@ -89,6 +90,18 @@ export type MoveTaskInput = {
 export type SetRecurrenceInput = {
   taskId: string;
   recurrenceRule: string;
+};
+
+/** «Salta le precedenti»: l'occorrenza in ritardo da cui si salta all'indietro. */
+export type SkipEarlierInput = {
+  taskId: string;
+  occurrenceId: string;
+};
+
+/** Esito di «Salta le precedenti»: l'occorrenza indicata e quante se ne sono saltate. */
+export type SkipEarlierResult = {
+  task: Task;
+  skippedCount: number;
 };
 
 /** Promemoria del Task: vale per tutte le occorrenze, quindi senza scope. */
@@ -1027,6 +1040,83 @@ export function createTaskCommands({
           });
           return ok({ closedAt: now });
         },
+      });
+    },
+
+    /**
+     * «Salta le precedenti» (ADR-0029): su un'occorrenza in ritardo, salta
+     * tutte le occorrenze `open` della stessa serie, anche di un Task nato da
+     * uno split, con scadenza precedente. Ogni skip chiude la sua occorrenza e
+     * va nell'outbox come uno skip singolo; le `in_progress` non si toccano.
+     * L'occorrenza indicata resta com'è. Senza precedenti non scrive nulla.
+     */
+    async skipEarlier(
+      input: SkipEarlierInput,
+      tx?: TaskCommandDb,
+    ): Promise<Result<SkipEarlierResult>> {
+      const now = clock.now();
+
+      return runInTransaction(db, tx, async (conn) => {
+        const current = await findTask(conn, input.taskId, input.occurrenceId);
+        if (!current) return err(notFound());
+
+        const invalidSpace = await spaceError(spacePort, current.spaceId);
+        if (invalidSpace) return err(invalidSpace);
+
+        const schedule = current.schedule;
+        if (!schedule || temporalState(schedule, current.status, now) !== "overdue") {
+          return err(ruleViolation("Si saltano le precedenti solo da un'occorrenza in ritardo."));
+        }
+
+        // Scadenza come istante, come `overdueAt`: la fine del giorno locale per
+        // un all-day, la fine per un timed. Si confronta nella timezone di
+        // ciascun Task della serie.
+        const due = sql`case when ${taskOccurrence.allDay} then ((${taskOccurrence.endDate} + 1)::timestamp at time zone ${task.timeZone}) else ${taskOccurrence.endAt} end`;
+        const earlier = await conn
+          .select({ id: taskOccurrence.id, taskId: taskOccurrence.taskId })
+          .from(taskOccurrence)
+          .innerJoin(task, eq(task.id, taskOccurrence.taskId))
+          .where(
+            and(
+              eq(task.seriesId, current.seriesId),
+              isNull(task.deletedAt),
+              eq(taskOccurrence.status, "open"),
+              ne(taskOccurrence.id, current.occurrenceId),
+              sql`${due} < ${overdueAt(schedule).toISOString()}::timestamptz`,
+            ),
+          )
+          .orderBy(asc(taskOccurrence.id))
+          .for("update", { of: taskOccurrence });
+
+        for (const occurrence of earlier) {
+          await conn
+            .update(taskOccurrence)
+            .set({ status: "skipped", closedAt: now, updatedAt: now })
+            .where(eq(taskOccurrence.id, occurrence.id));
+
+          await outbox.append(conn, {
+            type: "TaskOccurrenceClosed",
+            taskId: occurrence.taskId,
+            seriesId: current.seriesId,
+            occurrenceId: occurrence.id,
+            status: "skipped",
+            occurredAt: now,
+          });
+        }
+
+        // Ogni Task toccato cambia versione, come per uno skip singolo.
+        const touchedTasks = [...new Set(earlier.map((occurrence) => occurrence.taskId))];
+        for (const taskId of touchedTasks) {
+          await conn
+            .update(task)
+            .set({ version: sql`${task.version} + 1`, updatedAt: now })
+            .where(eq(task.id, taskId));
+        }
+
+        const view = await findTask(conn, input.taskId, input.occurrenceId);
+        if (!view) return err(notFound());
+
+        return ok({ task: view, skippedCount: earlier.length });
       });
     },
 

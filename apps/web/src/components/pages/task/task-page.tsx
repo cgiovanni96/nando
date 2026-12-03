@@ -12,7 +12,7 @@ import {
 } from "@mantine/core";
 import { IconAlertTriangle, IconCheck, IconFileDescription } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { ApiError } from "@web/lib/api-error";
@@ -32,9 +32,10 @@ import { TaskHistory } from "./task-history";
 export function TaskPage() {
   const { t } = useTranslation();
   const { taskId } = useParams({ from: "/tasks/$taskId" });
+  const { occurrence } = useSearch({ from: "/tasks/$taskId" });
   const isBrowser = typeof window !== "undefined";
 
-  const task = useQuery({ ...taskQueryOptions(taskId), enabled: isBrowser });
+  const task = useQuery({ ...taskQueryOptions(taskId, occurrence ?? null), enabled: isBrowser });
   const spaces = useQuery({ ...spaceOptionsQueryOptions, enabled: isBrowser });
   const spaceId = task.data?.spaceId ?? null;
   const hasSpace = spaceId !== null;
@@ -137,13 +138,13 @@ export function TaskPage() {
       ) : (
         <Stack gap="xl">
           <TaskForm
-            key={detail.version}
+            key={`${detail.occurrenceId}-${detail.version}`}
             task={detail}
             spaces={optionsWithCurrent}
             readOnly={archived}
             late={late}
           />
-          <TaskHistory taskId={detail.id} />
+          <TaskHistory taskId={detail.id} occurrenceId={detail.occurrenceId} />
         </Stack>
       )}
     </Stack>

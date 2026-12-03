@@ -12,6 +12,9 @@ const baseItem: AgendaItem = {
   occurrenceId: "0199a4c2-7a10-7000-8000-000000000302",
   seriesId: "0199a4c2-7a10-7000-8000-000000000301",
   recurrenceRule: null,
+  recurrence: null,
+  isException: false,
+  isFirstOccurrence: false,
   endedAt: null,
   reminderMode: "default",
   reminderOffsetMinutes: null,
@@ -30,8 +33,11 @@ const baseItem: AgendaItem = {
   startDate: null,
 };
 
+/** Ogni id è un'occorrenza a sé: il calendario le distingue per `occurrenceId`. */
 function item(overrides: Partial<AgendaItem> = {}): AgendaItem {
-  return { ...baseItem, ...overrides };
+  const occurrenceId =
+    overrides.id === undefined ? baseItem.occurrenceId : `${overrides.id}-occurrence`;
+  return { ...baseItem, occurrenceId, ...overrides };
 }
 
 function task(overrides: Partial<TaskItem> = {}): TaskItem {
@@ -40,6 +46,9 @@ function task(overrides: Partial<TaskItem> = {}): TaskItem {
     occurrenceId: baseItem.occurrenceId,
     seriesId: baseItem.seriesId,
     recurrenceRule: baseItem.recurrenceRule,
+    recurrence: baseItem.recurrence,
+    isException: baseItem.isException,
+    isFirstOccurrence: baseItem.isFirstOccurrence,
     endedAt: baseItem.endedAt,
     reminderMode: baseItem.reminderMode,
     reminderOffsetMinutes: baseItem.reminderOffsetMinutes,

@@ -3,6 +3,7 @@ import {
   REMINDER_MODES,
   TASK_STATUSES,
   TASK_TITLE_MAX_LENGTH,
+  WEEKDAYS,
 } from "@nando/core";
 import { z } from "zod";
 
@@ -60,6 +61,48 @@ export const exampleSchedule: ScheduleDto = scheduleDtoSchema.parse({
   timeZone: EXAMPLE_TIME_ZONE,
 });
 
+/**
+ * Parte dell'etichetta della regola (NAS-162): una chiave i18n del client e i
+ * suoi parametri, già nell'ordine in cui si leggono.
+ */
+export const recurrenceLabelPartSchema = z.object({
+  key: z.string().min(1),
+  params: z.record(z.string(), z.union([z.string(), z.number()])),
+});
+
+/**
+ * Recurrence rule letta: gli stessi campi della RRULE del sottoinsieme, per
+ * l'editor, più l'etichetta da tradurre. `byWeekday` è vuoto fuori da weekly.
+ */
+export const recurrenceDtoSchema = z.object({
+  freq: z.enum(["daily", "weekly", "monthly", "yearly"]),
+  interval: z.number().int().min(1),
+  byWeekday: z.array(z.enum(WEEKDAYS)),
+  end: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("count"), count: z.number().int().min(1) }),
+      z.object({ kind: z.literal("untilDate"), until: z.iso.date() }),
+      z.object({ kind: z.literal("untilInstant"), until: z.iso.datetime() }),
+    ])
+    .nullable(),
+  label: z.array(recurrenceLabelPartSchema),
+});
+
+export type RecurrenceDto = z.infer<typeof recurrenceDtoSchema>;
+
+/** La regola di `EXAMPLE_RECURRENCE_RULE` come la legge il client. */
+export const exampleRecurrence: RecurrenceDto = recurrenceDtoSchema.parse({
+  freq: "weekly",
+  interval: 1,
+  byWeekday: ["MO", "WE"],
+  end: null,
+  label: [
+    { key: "task.recurrence.frequency.weekly", params: { count: 1 } },
+    { key: "task.recurrence.weekday.mo", params: {} },
+    { key: "task.recurrence.weekday.we", params: {} },
+  ],
+});
+
 export const taskDtoSchema = z.object({
   id: z.uuid(),
   /** Occorrenza indirizzata dai comandi e dalle viste. */
@@ -68,10 +111,16 @@ export const taskDtoSchema = z.object({
   seriesId: z.uuid(),
   /** RRULE serializzata; `null` per un task una tantum. */
   recurrenceRule: z.string().min(1).nullable(),
+  /** `recurrenceRule` letta, con l'etichetta; `null` per un task una tantum. */
+  recurrence: recurrenceDtoSchema.nullable(),
   /** Fine della serie; `null` finché la regola è attiva. */
   endedAt: z.iso.datetime().nullable(),
   title: z.string().min(1),
   status: taskStatusSchema,
+  /** Exception: occorrenza modificata con «Solo questa», la regola non la cambia più. */
+  isException: z.boolean(),
+  /** Prima occorrenza della regola del Task: lo split qui vale come «Tutta la serie». */
+  isFirstOccurrence: z.boolean(),
   schedule: scheduleDtoSchema.nullable(),
   timeZone: z.string().min(1),
   spaceId: z.uuid().nullable(),
@@ -121,9 +170,12 @@ export function taskDtoFactory(overrides: Partial<TaskDto> = {}): TaskDto {
     occurrenceId: EXAMPLE_OCCURRENCE_ID,
     seriesId: EXAMPLE_TASK_ID,
     recurrenceRule: null,
+    recurrence: null,
     endedAt: null,
     title: "Comprare il pane",
     status: "open",
+    isException: false,
+    isFirstOccurrence: false,
     schedule: null,
     timeZone: EXAMPLE_TIME_ZONE,
     spaceId: null,

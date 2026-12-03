@@ -152,7 +152,7 @@ export function UnscheduledPanel({ canDragTask }: UnscheduledPanelProps) {
                   key={task.id}
                   task={task}
                   spaceLabel={labelFor(task)}
-                  draggable={canDragTask(task.id)}
+                  draggable={canDragTask(task.occurrenceId)}
                 />
               ))}
             </Stack>

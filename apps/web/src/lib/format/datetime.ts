@@ -26,6 +26,13 @@ const shortDateFormatter = new Intl.DateTimeFormat(defaultLocale, {
   timeZone: "UTC",
 });
 
+const mediumDateFormatter = new Intl.DateTimeFormat(defaultLocale, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 export function formatDateTime(value: string): string {
   return dateTimeFormatter.format(new Date(value));
 }
@@ -38,8 +45,17 @@ export function formatTime(value: string): string {
  * Giorno `YYYY-MM-DD` letto come data di calendario: la formattazione in UTC
  * impedisce che il fuso del browser sposti la data di un giorno.
  */
-export function formatLocalDate(value: string, style: "long" | "short" = "long"): string {
+export function formatLocalDate(
+  value: string,
+  style: "long" | "medium" | "short" = "long",
+): string {
   const date = new Date(`${value}T00:00:00Z`);
+  const formatter =
+    style === "long"
+      ? longDateFormatter
+      : style === "medium"
+        ? mediumDateFormatter
+        : shortDateFormatter;
 
-  return (style === "long" ? longDateFormatter : shortDateFormatter).format(date);
+  return formatter.format(date);
 }

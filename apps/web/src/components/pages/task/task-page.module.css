@@ -103,3 +103,19 @@
     width: 116px;
   }
 }
+
+/* Riga «Ripete»: il valore è un bottone che apre il dialog della regola. */
+.ruleButton {
+  padding: 4px 8px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ruleButton:hover:not(:disabled) {
+  background: var(--mantine-color-default-hover);
+}
+
+.ruleButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

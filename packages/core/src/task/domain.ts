@@ -89,6 +89,13 @@ export type Task = {
   endedAt: Date | null;
   title: string;
   status: TaskStatus;
+  /** Exception (ADR-0029): modificata con «Solo questa», la regola non la cambia più. */
+  isException: boolean;
+  /**
+   * Prima occorrenza della regola del Task: lo split qui equivale a «Tutta la
+   * serie» (ADR-0029). `false` per un task una tantum.
+   */
+  isFirstOccurrence: boolean;
   schedule: Schedule | null;
   timeZone: string;
   spaceId: string | null;
@@ -128,6 +135,11 @@ export type BoardEntry = Task & {
   temporalState: TemporalState | null;
   /** Ultimo Completion; `null` se status ≠ completed. */
   completedAt: Date | null;
+  /**
+   * Su un ritardo `open`, le occorrenze `open` della stessa serie con scadenza
+   * precedente: le raccoglie la sua card (ADR-0029). 0 altrimenti.
+   */
+  earlierOpenCount: number;
 };
 
 /**

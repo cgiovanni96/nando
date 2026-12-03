@@ -20,7 +20,9 @@ export type OccurrenceActions = {
   pending: boolean;
 };
 
-export function useOccurrenceActions(item: Pick<AgendaItem, "id" | "status">): OccurrenceActions {
+export function useOccurrenceActions(
+  item: Pick<AgendaItem, "id" | "occurrenceId" | "status">,
+): OccurrenceActions {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -63,7 +65,7 @@ export function useOccurrenceActions(item: Pick<AgendaItem, "id" | "status">): O
         notifications.hide(id);
         reopen.mutate({
           taskId: item.id,
-          input: { commandId: newCommandId(), to: previous },
+          input: { commandId: newCommandId(), occurrenceId: item.occurrenceId, to: previous },
         });
       });
     },
@@ -100,10 +102,12 @@ export function useOccurrenceActions(item: Pick<AgendaItem, "id" | "status">): O
     onError: notifyError,
   });
 
+  const occurrenceInput = () => ({ commandId: newCommandId(), occurrenceId: item.occurrenceId });
+
   return {
-    complete: () => complete.mutate({ taskId: item.id, input: { commandId: newCommandId() } }),
-    start: () => start.mutate({ taskId: item.id, input: { commandId: newCommandId() } }),
-    skip: () => skip.mutate({ taskId: item.id, input: { commandId: newCommandId() } }),
+    complete: () => complete.mutate({ taskId: item.id, input: occurrenceInput() }),
+    start: () => start.mutate({ taskId: item.id, input: occurrenceInput() }),
+    skip: () => skip.mutate({ taskId: item.id, input: occurrenceInput() }),
     pending: complete.isPending || reopen.isPending || skip.isPending || start.isPending,
   };
 }

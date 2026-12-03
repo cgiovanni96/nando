@@ -26,6 +26,7 @@ export const contractRoutes = [
   { method: "POST", path: "/api/tasks/{taskId}/complete" },
   { method: "POST", path: "/api/tasks/{taskId}/reopen" },
   { method: "POST", path: "/api/tasks/{taskId}/skip" },
+  { method: "POST", path: "/api/tasks/{taskId}/skip-earlier" },
   { method: "POST", path: "/api/tasks/{taskId}/cancel" },
   { method: "POST", path: "/api/tasks/{taskId}/move" },
   { method: "POST", path: "/api/tasks/{taskId}/delete" },

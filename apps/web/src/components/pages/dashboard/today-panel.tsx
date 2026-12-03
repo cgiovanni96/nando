@@ -33,8 +33,12 @@ export function TodayPanel({ groups, total, today }: TodayPanelProps) {
               </Text>
             </Group>
             <Stack gap={0}>
-              {group.items.map((item) => (
-                <AgendaRow key={item.id} item={item} />
+              {group.items.map((entry) => (
+                <AgendaRow
+                  key={entry.item.occurrenceId}
+                  item={entry.item}
+                  earlier={entry.earlier}
+                />
               ))}
             </Stack>
           </Stack>

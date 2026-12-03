@@ -20,6 +20,11 @@ export const boardItemDtoSchema = taskDtoSchema.extend({
   dueDate: z.iso.date().nullable(),
   temporalState: temporalStateSchema.nullable(),
   completedAt: z.iso.datetime().nullable(),
+  /**
+   * Su un ritardo `open` di una serie, le occorrenze `open` precedenti che la
+   * card raccoglie (ADR-0029); 0 altrimenti.
+   */
+  earlierOpenCount: z.number().int().min(0),
 });
 
 export const boardDataSchema = z.object({
@@ -38,6 +43,7 @@ export function boardItemDtoFactory(overrides: Partial<BoardItemDto> = {}): Boar
     dueDate: null,
     temporalState: null,
     completedAt: null,
+    earlierOpenCount: 0,
     ...overrides,
   });
 }
@@ -54,6 +60,26 @@ export const boardResponseExample = boardResponseSchema.parse({
         dueDate: "2026-11-10",
         temporalState: "overdue",
         completedAt: null,
+      }),
+      boardItemDtoFactory({
+        id: "0199a4c2-7a10-7000-8000-000000000307",
+        occurrenceId: "0199a4c2-7a10-7000-8000-000000000507",
+        seriesId: "0199a4c2-7a10-7000-8000-000000000307",
+        title: "Meditare 10 minuti",
+        recurrenceRule: "FREQ=DAILY",
+        recurrence: {
+          freq: "daily",
+          interval: 1,
+          byWeekday: [],
+          end: null,
+          label: [{ key: "task.recurrence.frequency.daily", params: { count: 1 } }],
+        },
+        status: "open",
+        schedule: { allDay: true, from: null, to: "2026-11-11", timeZone: EXAMPLE_TIME_ZONE },
+        dueDate: "2026-11-11",
+        temporalState: "overdue",
+        completedAt: null,
+        earlierOpenCount: 6,
       }),
       boardItemDtoFactory({
         id: "0199a4c2-7a10-7000-8000-000000000305",

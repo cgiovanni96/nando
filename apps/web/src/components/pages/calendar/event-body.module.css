@@ -42,3 +42,10 @@
 .body[data-closed] {
   opacity: 0.6;
 }
+
+/* Icona della ricorrenza: non si stringe e resta centrata sul titolo. */
+.repeat {
+  flex: none;
+  align-self: center;
+  opacity: 0.7;
+}
