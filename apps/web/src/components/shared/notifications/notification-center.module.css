@@ -1,0 +1,58 @@
+.dropdown {
+  max-width: calc(100vw - 32px);
+}
+
+.head {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.foot {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding-right: 8px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  border-left: 3px solid transparent;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+/* L'overdue ha priorità alta: il bordo accompagna il testo «Scadeva…», non lo sostituisce. */
+.row[data-priority="high"] {
+  border-left-color: var(--nando-danger);
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px 10px 11px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.rowMain:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+
+.row[data-unread] .dot {
+  background: var(--mantine-primary-color-filled);
+}
