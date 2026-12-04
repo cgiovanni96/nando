@@ -15,7 +15,13 @@ import {
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
-import { IconCalendarEvent, IconCircleDot, IconFolder, IconRepeat } from "@tabler/icons-react";
+import {
+  IconBell,
+  IconCalendarEvent,
+  IconCircleDot,
+  IconFolder,
+  IconRepeat,
+} from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -39,6 +45,7 @@ import type { SpaceOption } from "@web/lib/queries/spaces";
 import type { TaskDetail } from "@web/lib/queries/tasks";
 import { draftFromRecurrence } from "@web/lib/recurrence/recurrence-draft";
 import { formatRecurrenceLabel } from "@web/lib/recurrence/recurrence-label";
+import { ReminderField } from "./reminder-field";
 import {
   draftFromSchedule,
   draftViolation,
@@ -408,6 +415,15 @@ export function TaskForm({ task, spaces, readOnly, late }: TaskFormProps) {
               ) : null}
             </Group>
           </PropertyRow>
+
+          {task.schedule === null ? null : (
+            <PropertyRow
+              icon={<IconBell size={16} stroke={1.6} />}
+              label={t("task.properties.reminder")}
+            >
+              <ReminderField task={{ ...task, schedule: task.schedule }} disabled={ruleLocked} />
+            </PropertyRow>
+          )}
 
           <PropertyRow
             icon={<IconFolder size={16} stroke={1.6} />}

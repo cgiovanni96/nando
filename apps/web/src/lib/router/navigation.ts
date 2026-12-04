@@ -7,6 +7,7 @@ import {
   IconLayoutDashboard,
   IconLayoutKanban,
   IconRepeat,
+  IconSettings,
   IconTrash,
 } from "@tabler/icons-react";
 import type { ParseKeysWithoutVariables } from "i18next";
@@ -56,9 +57,14 @@ export const workspaceNav: NavEntry[] = [
   { labelKey: "nav.items.allSpaces", icon: IconFolders, milestone: "M2" },
 ];
 
-/** Azioni di servizio, ancorate in fondo alla sidebar sopra la riga utente. */
+/**
+ * Azioni di servizio, ancorate in fondo alla sidebar sopra la riga utente.
+ * Impostazioni non entra nella bottom nav: su telefono ci si arriva dal piede
+ * del popover della campanella (ADR-0029).
+ */
 export const utilityNav: NavEntry[] = [
   { labelKey: "nav.items.trash", icon: IconTrash, to: "/trash" },
+  { labelKey: "nav.items.settings", icon: IconSettings, to: "/settings" },
 ];
 
 /**

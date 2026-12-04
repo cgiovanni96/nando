@@ -12,6 +12,7 @@ import { IconArrowLeft, IconArrowRight, IconPlus, IconSearch } from "@tabler/ico
 import { useTranslation } from "react-i18next";
 
 import { useQuickCaptureModal } from "@web/components/shared/capture/quick-capture-provider";
+import { NotificationBell } from "@web/components/shared/notifications/notification-bell";
 import { useHistoryNavigation } from "@web/lib/router/history";
 import { sectionLabelKey } from "@web/lib/router/navigation";
 import { ThemeToggle } from "./theme-toggle";
@@ -74,6 +75,8 @@ export function AppHeader({ pathname }: Readonly<{ pathname: string }>) {
         >
           <IconSearch size={18} stroke={1.6} />
         </ActionIcon>
+
+        <NotificationBell />
 
         <ThemeToggle />
 
