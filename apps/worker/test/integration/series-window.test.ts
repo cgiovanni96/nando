@@ -174,4 +174,41 @@ describe("job della finestra delle serie", () => {
 
     expect(await occurrenceRows(series.id)).toHaveLength(deleted.length);
   });
+
+  it("dopo giorni fermo recupera ogni giorno, alle 08:00 locali anche dopo il cambio d'ora", async () => {
+    // Venerdì 20 febbraio 2026, 08:00 CET: la finestra iniziale arriva al 22 marzo.
+    const anchor = new Date("2026-02-20T07:00:00.000Z");
+    clock.set(anchor);
+    const series = await createSeries({
+      title: "Vitamine",
+      recurrenceRule: "FREQ=DAILY",
+      at: anchor,
+    });
+
+    // Il worker riparte il 5 aprile, dopo il passaggio a CEST del 29 marzo.
+    clock.set(new Date("2026-04-05T07:00:00.000Z"));
+    await job.run();
+
+    const rows = await occurrenceRows(series.id);
+    const localTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const byDay = new Map(rows.map((row) => [row.endAt?.toISOString().slice(0, 10), row]));
+
+    // Nessun giorno perso fra l'ancora e la fine della finestra nuova.
+    for (let day = anchor.getTime(); day <= Date.UTC(2026, 4, 4); day += DAY_MS) {
+      expect(byDay.has(new Date(day).toISOString().slice(0, 10))).toBe(true);
+    }
+
+    for (const row of rows) {
+      expect(row.endAt && localTime.format(row.endAt)).toBe("08:00");
+    }
+
+    expect(byDay.get("2026-03-28")?.endAt?.toISOString()).toBe("2026-03-28T07:00:00.000Z");
+    expect(byDay.get("2026-03-29")?.endAt?.toISOString()).toBe("2026-03-29T06:00:00.000Z");
+    expect(await scheduledEvents(series.id)).toHaveLength(rows.length);
+  });
 });

@@ -133,7 +133,13 @@ export async function startJobRuntime(options: JobRuntimeOptions): Promise<JobRu
 
   const runRelay = async (): Promise<void> => {
     try {
-      await relayOnce();
+      const published = await relayOnce();
+
+      // Una riga per ciclo utile: sullo staging mostra che il relay gira senza
+      // riempire il log quando l'outbox è vuota.
+      if (published > 0) {
+        logger.info({ published }, "Eventi dell'outbox pubblicati.");
+      }
     } catch (error) {
       logger.error(
         { error: errorMessage(error) },

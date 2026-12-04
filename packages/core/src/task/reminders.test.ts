@@ -1,6 +1,9 @@
+import { test } from "@fast-check/vitest";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { ReminderDefaults } from "../notification/domain";
+import { addDays, toLocalDateTime } from "./local-time";
 import {
   occurrenceTriggers,
   overdueAt,
@@ -125,6 +128,50 @@ describe("occurrenceTriggers", () => {
     expect(triggers.map((trigger) => trigger.kind)).toEqual(["overdue"]);
   });
 
+  it("il promemoria di un all-day resta alle 08:00 locali del giorno prima al cambio d'ora", () => {
+    const now = new Date("2026-03-01T08:00:00.000Z");
+    const march = occurrenceTriggers({
+      schedule: allDay("2026-03-29"),
+      reminder: DEFAULT,
+      defaults: DEFAULTS,
+      now,
+    });
+    const october = occurrenceTriggers({
+      schedule: allDay("2026-10-25"),
+      reminder: DEFAULT,
+      defaults: DEFAULTS,
+      now,
+    });
+
+    // Sabato 28 marzo è ancora CET (+01:00), sabato 24 ottobre è CEST (+02:00).
+    expect(at(march, "dueSoon")).toBe("2026-03-28T07:00:00.000Z");
+    expect(at(october, "dueSoon")).toBe("2026-10-24T06:00:00.000Z");
+  });
+
+  it("un offset personalizzato di un all-day si conta in ore locali attraverso il cambio d'ora", () => {
+    const triggers = occurrenceTriggers({
+      schedule: allDay("2026-03-30"),
+      reminder: { mode: "custom", offsetMinutes: 2 * 1440 + 60 },
+      defaults: DEFAULTS,
+      now: new Date("2026-03-01T08:00:00.000Z"),
+    });
+
+    // Due giorni e un'ora prima delle 08:00 di lunedì: sabato 28 alle 07:00 CET.
+    expect(at(triggers, "dueSoon")).toBe("2026-03-28T06:00:00.000Z");
+  });
+
+  it("il promemoria di un timed si conta in minuti reali anche al cambio d'ora", () => {
+    const triggers = occurrenceTriggers({
+      schedule: timed("2026-03-29T01:30:00.000Z"),
+      reminder: { mode: "custom", offsetMinutes: 120 },
+      defaults: DEFAULTS,
+      now: new Date("2026-03-01T08:00:00.000Z"),
+    });
+
+    // Le 03:30 CEST meno due ore reali sono le 00:30 CET: il buco delle 02:00 non conta.
+    expect(at(triggers, "dueSoon")).toBe("2026-03-28T23:30:00.000Z");
+  });
+
   it("l'overdue di un all-day cade a mezzanotte anche al cambio d'ora", () => {
     expect(overdueAt(allDay("2026-03-28")).toISOString()).toBe("2026-03-28T23:00:00.000Z");
     expect(overdueAt(allDay("2026-03-29")).toISOString()).toBe("2026-03-29T22:00:00.000Z");
@@ -154,4 +201,41 @@ describe("chiavi e testo", () => {
       triggerText({ kind: "overdue", schedule: allDay("2026-12-03"), title: "Affitto" }).body,
     ).toBe("Scadenza passata: giovedì 3 dicembre.");
   });
+});
+
+const localDateArb = fc
+  .date({
+    min: new Date("2000-01-01T00:00:00.000Z"),
+    max: new Date("2100-12-31T00:00:00.000Z"),
+    noInvalidDate: true,
+  })
+  .map((date) => date.toISOString().slice(0, 10));
+
+// Zone con il cambio d'ora di notte, lontano dalle 08:00, e una senza.
+const zoneArb = fc.constantFrom(
+  ROME,
+  "America/New_York",
+  "Australia/Sydney",
+  "Australia/Lord_Howe",
+  "Asia/Kolkata",
+);
+
+describe("occurrenceTriggers (proprietà)", () => {
+  test.prop([localDateArb, zoneArb])(
+    "il promemoria di default di un all-day è il giorno prima alle 08:00 locali",
+    (date, timeZone) => {
+      const triggers = occurrenceTriggers({
+        schedule: { allDay: true, from: null, to: date, timeZone },
+        reminder: DEFAULT,
+        defaults: DEFAULTS,
+        now: new Date("1999-01-01T00:00:00.000Z"),
+      });
+      const dueSoon = triggers.find((trigger) => trigger.kind === "dueSoon");
+
+      expect(dueSoon && toLocalDateTime(dueSoon.triggerAt, timeZone)).toEqual({
+        date: addDays(date, -1),
+        timeMs: 8 * 60 * 60 * 1000,
+      });
+    },
+  );
 });
