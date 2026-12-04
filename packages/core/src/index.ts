@@ -62,6 +62,7 @@ export {
   type TemporalState,
 } from "./task/schedule";
 export { generateOccurrences, type GeneratedOccurrence } from "./task/recurrence-generator";
+export { addDays, fromLocalDateTime, type LocalDateTime } from "./task/local-time";
 export {
   parseRecurrenceRule,
   recurrenceLabel,

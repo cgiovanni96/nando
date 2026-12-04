@@ -27,6 +27,7 @@ export type ReminderSetting = {
 };
 
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 /** Priorità per trigger (ADR-0006): starts bassa, dueSoon normale, overdue alta. */
 const PRIORITY: Record<TaskTriggerKind, NotificationPriority> = {
@@ -50,17 +51,29 @@ export function overdueAt(schedule: Schedule): Date {
 }
 
 /**
- * Riferimento del promemoria: l'inizio per un intervallo, la scadenza per un
- * punto. Per un all-day è l'ora di riferimento locale (le 08:00) di quel giorno.
+ * Istante del promemoria, `offsetMinutes` prima del riferimento: l'inizio per
+ * un intervallo, la scadenza per un punto.
+ *
+ * Per un all-day il riferimento è l'ora locale (le 08:00) del giorno, e
+ * l'offset si conta in ore locali: 1440 minuti sono «il giorno prima alle
+ * 08:00» anche nel weekend del cambio d'ora (ADR-0029). Per un timed l'offset
+ * è tempo reale: mezz'ora prima della scadenza resta mezz'ora.
  */
-export function reminderReference(schedule: Schedule, defaults: ReminderDefaults): Date {
-  if (!schedule.allDay) return schedule.from ?? schedule.to;
+export function reminderAt(
+  schedule: Schedule,
+  offsetMinutes: number,
+  defaults: ReminderDefaults,
+): Date {
+  if (!schedule.allDay) {
+    const reference = schedule.from ?? schedule.to;
+    return new Date(reference.getTime() - offsetMinutes * MINUTE_MS);
+  }
+
+  const localMs = referenceTimeMs(defaults.allDayReferenceTime) - offsetMinutes * MINUTE_MS;
+  const days = Math.floor(localMs / DAY_MS);
 
   return fromLocalDateTime(
-    {
-      date: schedule.from ?? schedule.to,
-      timeMs: referenceTimeMs(defaults.allDayReferenceTime),
-    },
+    { date: addDays(schedule.from ?? schedule.to, days), timeMs: localMs - days * DAY_MS },
     schedule.timeZone,
   );
 }
@@ -101,13 +114,12 @@ export function occurrenceTriggers(input: {
   if (offset === null) return [overdue];
 
   const kind: TaskTriggerKind = schedule.from === null ? "dueSoon" : "starts";
-  const reference = reminderReference(schedule, defaults);
 
   return [
     {
       kind,
       trigger: `task.${kind}`,
-      triggerAt: new Date(reference.getTime() - offset * MINUTE_MS),
+      triggerAt: reminderAt(schedule, offset, defaults),
       priority: PRIORITY[kind],
     },
     overdue,
