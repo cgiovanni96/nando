@@ -10,6 +10,7 @@ import {
   Modal,
   NavLink,
   Paper,
+  Popover,
   Progress,
   Switch,
   Table,
@@ -92,6 +93,15 @@ export const componentDefaults = {
     defaultProps: {
       withBorder: true,
       radius: "md",
+    },
+  }),
+  Popover: Popover.extend({
+    defaultProps: {
+      // Vale anche per Menu e Combobox. Alla riapertura Mantine disegna il primo
+      // frame in una posizione vecchia: se è `absolute` e sporge a destra, su
+      // telefono allarga la pagina, sposta il trigger nell'header fisso e il
+      // popover lampeggia. Un elemento `fixed` non allarga la pagina.
+      floatingStrategy: "fixed",
     },
   }),
   Progress: Progress.extend({
