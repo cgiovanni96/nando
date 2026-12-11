@@ -22,7 +22,7 @@ Atteso: `typecheck`, `lint`, `db:check`, `deploy:check`, `docs:check`, `test`, `
 2. Verifica che `migrate` abbia applicato le migrazioni di M2 (Schedule, Completion, Rectification, stato `in_progress`):
 
    ```bash
-   sudo docker logs $(sudo docker ps -aq --filter name=nando-staging-migrate) 2>&1 | tail -n 20
+   sudo docker logs $(sudo docker ps -aq --filter 'name=nando-staging.*-migrate') 2>&1 | tail -n 20
    ```
 
 3. Smoke: `/healthz` → `{"status":"ok"}`, `/api/system/info` → 200, `/api/reference` mostra le route `agenda` e board.
