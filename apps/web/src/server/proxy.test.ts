@@ -34,6 +34,44 @@ describe("assertSameOrigin", () => {
     ).toThrow(/Origin non valido/);
   });
 
+  it("accepts the https origin when a proxy terminates TLS", () => {
+    const upstream = new URL("http://nando.example/api/system/echo");
+
+    expect(() =>
+      assertSameOrigin(
+        request("POST", {
+          origin: "https://nando.example",
+          "sec-fetch-site": "same-origin",
+          "x-forwarded-proto": "https",
+        }),
+        upstream,
+      ),
+    ).not.toThrow();
+  });
+
+  it("still rejects another host or an http origin behind the TLS proxy", () => {
+    const upstream = new URL("http://nando.example/api/system/echo");
+
+    for (const origin of ["https://evil.example", "http://nando.example"]) {
+      expect(() =>
+        assertSameOrigin(request("POST", { origin, "x-forwarded-proto": "https" }), upstream),
+      ).toThrow(/Origin non valido/);
+    }
+  });
+
+  it("ignores x-forwarded-host", () => {
+    expect(() =>
+      assertSameOrigin(
+        request("POST", {
+          origin: "https://evil.example",
+          "x-forwarded-host": "evil.example",
+          "x-forwarded-proto": "https",
+        }),
+        url,
+      ),
+    ).toThrow(/Origin non valido/);
+  });
+
   it("rejects a mutation without an origin", () => {
     expect(() => assertSameOrigin(request("POST", {}), url)).toThrow(/Origin mancante/);
   });

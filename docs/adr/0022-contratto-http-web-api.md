@@ -47,7 +47,7 @@ La scelta di fondo è mantenere **implementazione e documentazione Scalar separa
   - propaga l'abort del client;
   - non bufferizza `text/event-stream`;
   - applica un limite configurabile al body;
-  - applica un **origin check** esplicito su tutte le mutazioni (`Origin` e `Sec-Fetch-Site` same-origin). Questo sostituisce, per il percorso del browser, l'origin check che TanStack Start fa sulle server function.
+  - applica un **origin check** esplicito su tutte le mutazioni (`Origin` e `Sec-Fetch-Site` same-origin). Questo sostituisce, per il percorso del browser, l'origin check che TanStack Start fa sulle server function. Dietro un proxy che termina il TLS (Tailscale, cloudflared) lo schema pubblico viene da `X-Forwarded-Proto`; l'host resta quello della richiesta.
 - Le server function restano disponibili per orchestrazioni specifiche del web, ma non sono il contratto predefinito del browser.
 
 ### Comandi e query
