@@ -52,13 +52,24 @@ function errorResponse(error: ProxyError): Response {
   );
 }
 
+/**
+ * L'origin visto dal browser. Tailscale e cloudflared terminano il TLS e parlano
+ * HTTP con la web, quindi lo schema di `request.url` è `http` anche quando la
+ * pagina è in HTTPS: lo dice `X-Forwarded-Proto`. Conta solo lo schema, l'host
+ * resta quello della richiesta: `X-Forwarded-Host` non può allargare il controllo.
+ */
+function publicOrigin(request: Request, url: URL): string {
+  const proto = request.headers.get("x-forwarded-proto")?.split(",").at(-1)?.trim();
+  return proto === "https" ? new URL(`https://${url.host}`).origin : url.origin;
+}
+
 export function assertSameOrigin(request: Request, url: URL): void {
   if (!MUTATION_METHODS.has(request.method)) return;
 
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
 
-  if (origin && origin !== url.origin) {
+  if (origin && origin !== publicOrigin(request, url)) {
     throw new ProxyError(403, "forbidden", "Origin non valido.");
   }
 
