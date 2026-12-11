@@ -44,6 +44,11 @@ export async function deliverEvent({
 
     await consumer.handle(event, tx);
 
+    logger.info(
+      { consumer: consumer.name, eventId: event.eventId, type: event.type },
+      "Evento consegnato al consumer.",
+    );
+
     return "handled";
   });
 }

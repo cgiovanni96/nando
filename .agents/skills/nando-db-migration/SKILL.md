@@ -45,5 +45,6 @@ pnpm db:generate    generate a migration from the schema
 pnpm db:migrate     apply migrations
 pnpm db:check       fail on drift between schema and migrations
 pnpm db:seed        seed the owner and the initial Space
+pnpm db:seed:demo   seed the M3 demo tasks (series, Exception, near reminder)
 pnpm test:integration
 ```

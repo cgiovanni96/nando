@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     migrate: "src/migrate.ts",
+    "seed-demo": "scripts/seed-demo.ts",
   },
   format: "esm",
   platform: "node",
