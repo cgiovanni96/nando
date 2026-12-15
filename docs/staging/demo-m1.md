@@ -40,7 +40,7 @@ Questa parte è distruttiva: cancella i dati dello staging, che in M1 sono solo 
 4. Verifica che `migrate` abbia applicato la catena e seminato owner e Space:
 
    ```bash
-   sudo docker logs $(sudo docker ps -aq --filter name=nando-staging-migrate) 2>&1 | tail -n 20
+   sudo docker logs $(sudo docker ps -aq --filter 'name=nando-staging.*-migrate') 2>&1 | tail -n 20
    ```
 
    Atteso: `migrations applied, owner and initial Space seeded`.

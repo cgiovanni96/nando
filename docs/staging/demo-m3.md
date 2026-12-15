@@ -31,16 +31,18 @@ gh workflow run deploy-staging -f image_tag=sha-<full-sha>
 gh run watch
 ```
 
+I container hanno un suffisso aggiunto da Dokploy (`nando-staging-iilphp-worker-1`), quindi i comandi filtrano con `nando-staging.*-<servizio>`.
+
 1. Verifica che `migrate` abbia applicato le migrazioni di M3, da `0008` a `0012`: outbox, serie, notifiche, ancora della serie e `reminderMode`.
 
    ```bash
-   sudo docker logs $(sudo docker ps -aq --filter name=nando-staging-migrate) 2>&1 | tail -n 20
+   sudo docker logs $(sudo docker ps -aq --filter 'name=nando-staging.*-migrate') 2>&1 | tail -n 20
    ```
 
 2. Verifica che il worker sia partito e abbia creato le code di pg-boss:
 
    ```bash
-   sudo docker logs $(sudo docker ps -q --filter name=nando-staging-worker) 2>&1 | grep "worker ready"
+   sudo docker logs $(sudo docker ps -q --filter 'name=nando-staging.*-worker') 2>&1 | grep "worker ready"
    ```
 
 3. Smoke: `/healthz` → `{"status":"ok"}`, `/api/system/info` → 200, `/api/reference` mostra le route `/api/notifications` e `/api/notifications/settings`.
@@ -80,7 +82,7 @@ pnpm db:seed:demo
 Sullo staging, dentro il container api. `DEMO_SEED=allow` serve perché lo staging gira con `NODE_ENV=production`:
 
 ```bash
-sudo docker exec -e DEMO_SEED=allow $(sudo docker ps -q --filter name=nando-staging-api) node /app/api/seed-demo.mjs
+sudo docker exec -e DEMO_SEED=allow $(sudo docker ps -q --filter 'name=nando-staging.*-api') node /app/api/seed-demo.mjs
 ```
 
 ## 5. Job del worker
@@ -88,7 +90,7 @@ sudo docker exec -e DEMO_SEED=allow $(sudo docker ps -q --filter name=nando-stag
 I job pianificati usano cron in UTC. Il relay gira ogni due secondi, il dispatcher ogni minuto; finestra delle serie e purge girano di notte, quindi le loro righe si controllano il giorno dopo il deploy.
 
 ```bash
-sudo docker logs --since 24h $(sudo docker ps -q --filter name=nando-staging-worker) 2>&1 | grep -E "<messaggio>"
+sudo docker logs --since 24h $(sudo docker ps -q --filter 'name=nando-staging.*-worker') 2>&1 | grep -E "<messaggio>"
 ```
 
 | Job | Quando | Messaggio nel log |
@@ -101,6 +103,14 @@ sudo docker logs --since 24h $(sudo docker ps -q --filter name=nando-staging-wor
 | Ritenzione delle notifiche | 03:45 UTC | `Ritenzione delle notifiche completata.` |
 
 Subito dopo il seed devono comparire relay e consegna. Entro una decina di minuti compare il dispatcher, con l'overdue delle vitamine e il promemoria del medico. Nessuna riga deve contenere `Job pianificato fallito` o `dead letter`.
+
+I log si perdono a ogni deploy, perché il container viene ricreato. Gli esiti dei job notturni restano in pg-boss, 7 giorni per la ritenzione dell'outbox e 30 per gli altri due:
+
+```bash
+sudo docker exec $(sudo docker ps -q --filter 'name=nando-staging.*-db') psql -U nando -d nando_staging -c "select name, state, completed_on at time zone 'Europe/Rome' as finito, retry_count from pgboss.job where name in ('task.series-window','outbox.retention','notification.retention') and created_on > now() - interval '7 days' order by name, created_on desc"
+```
+
+Atteso: una riga `completed` per notte e per job.
 
 ## 6. Demo del flusso 3
 
@@ -126,10 +136,15 @@ Ricorrenza, DST e dedup sono provati dai test della sezione 1: la demo verifica 
 
 ## 7. Chiusura
 
-- [ ] NAS-161, NAS-162, NAS-163, NAS-164, NAS-165, NAS-166, NAS-167, NAS-168, NAS-170 e NAS-169 su `main`.
-- [ ] Deploy del tag di NAS-169 verde su staging; rollback a M2 provato e ritorno a M3.
-- [ ] Sezione 5: relay, consegna e dispatcher visti nei log; finestra delle serie e ritenzioni viste il giorno dopo.
-- [ ] Sezione 6 completata su desktop e telefono.
+- [x] NAS-161, NAS-162, NAS-163, NAS-164, NAS-165, NAS-166, NAS-167, NAS-168, NAS-170 e NAS-169 su `main`.
+- [x] Deploy del tag di NAS-169 verde su staging; rollback a M2 provato e ritorno a M3 l'11 dicembre 2026. La creazione di un task sotto M2 è fallita, ma in quel momento il proxy rifiutava ogni scrittura (vedi sotto): il limite di `series_id` descritto nella sezione 3 resta dedotto dallo schema, non osservato.
+- [x] Sezione 5: relay, consegna e dispatcher visti nei log. Finestra delle serie e ritenzioni verificate in pg-boss: `completed` ogni notte dal 5 all'11 dicembre 2026, al primo tentativo.
+- [x] Sezione 6 completata su desktop e telefono l'11 dicembre 2026.
+
+La demo ha trovato due difetti, corretti prima della chiusura:
+
+- **«Origin non valido» su ogni scrittura dal browser:** dietro Tailscale il proxy della web vedeva `http` al posto di `https` ([#75](https://github.com/cgiovanni96/nando/pull/75)).
+- **Popover della campanella che lampeggia su telefono** dalla seconda apertura ([#76](https://github.com/cgiovanni96/nando/pull/76)).
 
 Con queste voci spuntate la roadmap porta M3 a **Done** e M4 può partire. L'attrito trovato durante la demo diventa un ticket, non un blocco (ADR-0027).
 
