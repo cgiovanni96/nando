@@ -122,6 +122,20 @@ _Avoid_: reminder (come sinonimo), evento, alert
 Email periodica opt-in che raggruppa i task con `emailDigest` attivo, composta al momento dell'invio. Non è una Notification e non ha un centro proprio.
 _Avoid_: notifica, email immediata
 
+### Knowledge
+
+**Document**:
+Contenuto scritto di Knowledge, salvato come un unico albero ProseMirror con titolo, Space opzionale e `kind`. Una pagina (`page`) compare nell'elenco Knowledge; una Note no. Nella UI «documento».
+_Avoid_: file, pagina (come entità separata), wiki
+
+**Note**:
+Document di `kind = note` che appartiene a un Task o a uno Space e nasce al primo utilizzo. Non ha uno Space proprio e non compare nell'elenco Knowledge. Senza il suo proprietario è orfana, non cancellata.
+_Avoid_: descrizione, commento, campo note
+
+**Attachment**:
+Immagine caricata su R2 e referenziata da un Document per `attachmentId`; i byte non entrano mai nel documento. In v1 esistono solo immagini dentro Knowledge.
+_Avoid_: file, upload, media
+
 ### Persone e accesso
 
 **User**:

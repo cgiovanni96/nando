@@ -2,6 +2,7 @@
 
 - **Stato:** accettato
 - **Amendato da:** [ADR-0018](0018-knowledge-v1.md) — identità dei wikilink (`docId` + `label` invece del titolo) e note di Task/Risorsa come documenti referenziati
+- **Amendato da:** [ADR-0030](0030-knowledge-editor-allegati-note.md) — indice `block` creato in M4b con un rebuild, wikilink fuori dallo schema di M4a, matrice del paste chiusa con la demo di M4a
 - **Data:** 2026-10-28
 - **Ticket:** NAS-54 — Knowledge: editor e modello dei contenuti
 - **Mappa:** NAS-41 — Nando v1, Fondazione decision-complete

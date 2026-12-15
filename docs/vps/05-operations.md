@@ -197,7 +197,7 @@ sudo /usr/local/sbin/nando-export
 
 Contenuto e formato sono in ADR-0011: `database.dump`, `schema.sql` derivato dal dump (non dal database), conteggi per tabella, `sha256` di ogni parte, tag immagine e versione del journal.
 
-Gli **allegati** entrano nell'export con Knowledge (M4a): fino ad allora `attachments` è vuoto e i file vivono negli snapshot di `nando-assets-snapshots`. Quando M4a arriva, `nando-export` deve scaricarli da R2 e includerli con il proprio `sha256`.
+Gli **allegati** esistono da M4a ma entrano nell'export con il cutover (M7, ADR-0030): fino ad allora `attachments` è vuoto e i file vivono negli snapshot di `nando-assets-snapshots`. In M7 `nando-export` deve scaricarli da R2 e includerli con il proprio `sha256`.
 
 Chiave:
 
