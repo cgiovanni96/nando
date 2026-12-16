@@ -1,6 +1,7 @@
 # 0018 — Knowledge v1: wikilink stabili, note e ricerca
 
 - **Stato:** accettato
+- **Amendato da:** [ADR-0030](0030-knowledge-editor-allegati-note.md) — la nota punta al suo owner (Task o Space) e ogni Space può avere una nota
 - **Data:** 2026-10-28
 - **Ticket:** NAS-59 — Knowledge: proprietà, backlink, viste e ricerca
 - **Mappa:** NAS-41 — Nando v1, Fondazione decision-complete
