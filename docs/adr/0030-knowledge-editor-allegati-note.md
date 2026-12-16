@@ -2,6 +2,7 @@
 
 - **Stato:** accettato
 - **Data:** 2026-12-15
+- **Aggiornato:** 2026-12-16, con gli esiti del mock (NAS-171)
 - **Ticket:** M4a — Knowledge editor (grilling della milestone)
 - **Emenda:** ADR-0016 (indice in M4b, matrice del paste), ADR-0018 (riferimento della nota, nota di Space), ADR-0002 (pagina Space)
 
@@ -33,6 +34,11 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - Ogni nodo di blocco riceve un `blockId` UUIDv7 alla creazione, a qualunque profondità.
 - Un nodo sconosciuto in lettura si scarta con un warning e il documento viene marcato (ADR-0016, invariante 7).
 
+### Forma dell'editor
+
+- **Nessuna barra fissa.** I mark compaiono in una bubble sulla selezione. I blocchi si inseriscono con «/» a inizio riga o dopo uno spazio e, su desktop, con il «+» a margine della riga vuota. Da telefono c'è solo «/».
+- Lo stato di salvataggio sta accanto al titolo; il banner del conflitto sta sopra il corpo.
+
 ### Indice dei blocchi
 
 **Emenda ADR-0016 sul quando, non sul come.**
@@ -53,7 +59,9 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - **Upload attraverso l'api.** `POST` multipart via proxy; l'api riconosce il tipo dai magic bytes, controlla la dimensione, calcola lo `sha256` e scrive su R2.
 - **Lettura attraverso l'api.** `GET` in streaming con cache `immutable`. Niente URL firmati: tutto resta same-origin e dietro Access, e il bucket non ha CORS.
 - Formati `image/jpeg`, `png`, `webp`, `gif`, fino a **10 MB**, il limite del proxy. Si salva l'originale: niente resize, niente thumbnail, niente strip dell'EXIF. La larghezza la regola il nodo (`width`).
+- `width` ha tre valori: `small`, `medium`, `full`, cioè 33, 66 e 100% della colonna di testo. Si sceglie dalla barretta che compare cliccando l'immagine, uguale su desktop e telefono.
 - Il nodo `image` porta solo `attachmentId`, `alt`, `width` (ADR-0016). Un'immagine incollata o trascinata si carica prima di entrare nel documento; se il caricamento fallisce, il nodo non entra.
+- Durante il caricamento l'editor mostra una decorazione col nome del file e «Annulla», non un nodo. Un errore (formato, dimensione, rete) resta al punto d'inserimento finché non lo si chiude; per la rete c'è «Riprova».
 - **Nessun purge** degli allegati non più referenziati in M4a. L'undo dell'editor non trova mai un'immagine sparita; la garbage collection è v1.1.
 
 ### Note
@@ -62,22 +70,29 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 
 - La nota porta il riferimento al proprietario: `ownerType ∈ {task, space}` e `ownerId`, unici per `kind = note`. Il core non cambia schema e non conosce i documenti; Knowledge dipende dal core, come ADR-0005 permette.
 - La nota nasce al primo utilizzo: «Crea una nota» chiama un get-or-create per owner.
+- La nota si scrive **inline** nella pagina del proprietario, con il proprio stato di salvataggio; «Apri a tutta pagina» porta a `/knowledge/$docId`.
 - **Note di Space, non di Risorsa.** Ogni Space, di qualunque kind, può avere una nota. La «nota di Risorsa» della roadmap diventa la nota dello Space `resource`.
 - Le note non compaiono nell'elenco Knowledge (ADR-0018). Una nota il cui owner non esiste più è orfana e si mostra come tale, non si cancella.
 
 ### Viste
 
 - **`/knowledge`** elenca le pagine con un filtro Space (Tutti, Inbox, un singolo Space), con Titolo e Modificato e «Nuovo documento». La voce nav Knowledge si attiva.
-- **`/knowledge/$docId`** è la pagina del documento: titolo, corpo, stato di salvataggio.
-- **`/spaces`** è l'indice degli Space raggruppati per kind; attiva la voce nav «Tutti gli Space».
-- **`/spaces/$spaceId`** è la pagina Space minima: titolo e kind, la nota, i documenti dello Space, una mini-board dei task per stato (Da fare · In corso · Fatto, ADR-0028) e gli Space figli come link.
+  - Il filtro è un select con gli Space raggruppati per Area. Con Tutti compare anche la colonna Space.
+  - «Nuovo documento» crea subito il documento nello Space del filtro, in Inbox con Tutti, e apre il titolo. Lo stesso vale per «Crea una nota».
+- **`/knowledge/$docId`** è la pagina del documento: titolo, corpo, stato di salvataggio. Una pagina cambia Space da un select sotto il titolo; una nota mostra invece il suo owner.
+- **`/inbox`** mostra sotto i task anche le pagine senza Space.
+- **`/spaces`** è l'indice degli Space raggruppati per kind; attiva la voce nav «Tutti gli Space». Su telefono la bottom nav aggiunge Space alle sei voci attuali: sette in tutto.
+- **`/spaces/$spaceId`** è la pagina Space minima, in una colonna: titolo e kind, la nota, una mini-board dei task per stato (Da fare · In corso · Fatto, ADR-0028), i documenti dello Space e gli Space figli come link.
+  - Fatto copre gli ultimi 7 giorni, come la board Task; una serie mostra una sola card con «+N precedenti».
   - Il contenuto è solo quello diretto: l'aggregazione della discendenza dell'Area e la pagina entità a tre zone restano in M4b (ADR-0017).
 - Il nome di uno Space diventa un link alla sua pagina ovunque compaia.
 
 ### Eliminazione
 
 - Un documento, pagina o nota, si elimina come un task: `deletedAt`, compare in `/trash` e si ripristina dentro la finestra di grazia di 7 giorni. La purge arriva con quella dei task.
+- `/trash` ha una tab per tipo: Task e Documenti.
 - Una nota eliminata si ricrea vuota dal suo owner; ripristinarla la ricollega.
+- Se intanto l'owner ha una nota nuova, il ripristino è bloccato e il Cestino dice perché. Owner e nota restano uno a uno; la vecchia scade con la purge.
 
 ### Paste
 
@@ -108,6 +123,7 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - **Roadmap M4a:** «note di Task e Risorsa» diventa «note di Task e Space»; entrano `/spaces` e la pagina Space.
 - **Roadmap M7:** l'export degli allegati si sposta qui, insieme al restore test con un allegato vero.
 - **`docs/vps`:** il README dell'export e `05-operations.md` dicono M7.
+- **Shell web:** la bottom nav passa a sette voci con Space, e `/inbox` elenca anche le pagine senza Space (mock NAS-171).
 - **M4b:** crea `block` col rebuild, aggiunge il nodo `wikilink` allo schema e porta la pagina Space alla pagina entità completa.
 
 ## Alternative scartate

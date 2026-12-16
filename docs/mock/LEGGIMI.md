@@ -9,6 +9,7 @@ Aprire `index.html` nel browser. Non serve installare dipendenze.
 - `habit-analytics.js`: dettaglio Habit, storico per periodo, fonti, calendario delle evidenze e dialoghi.
 - `design.html`: pagina di token, componenti, stati e note per schermata.
 - `calendar-m2.js`, `calendar-m2.css`: **prototype NAS-155 (M2) e NAS-160 (M3)**, da buttare. Sostituiscono Dashboard e Calendario con il modello di M2, e aggiungono serie ricorrenti e notifiche di M3 (vedi sotto).
+- `knowledge-m4a.js`, `knowledge-m4a.css`: **prototype NAS-171 (M4a)**, da buttare. Editor dei documenti, immagini, note di Task e Space, `/knowledge`, `/spaces`, pagina Space e Cestino (vedi sotto).
 
 ## Prototype M2 — Giornata (NAS-155)
 
@@ -79,6 +80,60 @@ Decise dopo la prova del mock e registrate in ADR-0029:
 
 Limiti: date naive senza DST, testo delle notifiche calcolato a ogni render invece che alla registrazione, nessun polling, il campo Scadenza della pagina task mostra solo la data.
 
+## Prototype M4a — Knowledge editor (NAS-171)
+
+Segue ADR-0030. È contenteditable con `execCommand`, non Tiptap: decide la forma della UI, non lo schema. Si carica dopo `calendar-m2.js` e sostituisce Knowledge, la pagina documento, la pagina d'Area e le note del task. I dati demo stanno in `state.k4` e in `state.docs` (ADR-0030: `kind`, `ownerType`, `ownerId`, `version`, `deletedAt`).
+
+Link diretti: `#/knowledge`, `#/knowledge/1`, `#/spaces`, `#/spaces/Protocollo digiuno`, `#/inbox`, `#/trash`, `#/tasks/2` (nota esistente), `#/tasks/9009` (nota nel Cestino).
+
+Cosa si prova:
+
+- **Editor, nessuna barra.**
+  - Selezionando testo compare una bubble con i mark di ADR-0016: grassetto, corsivo, sottolineato, barrato, codice, link.
+  - I blocchi si inseriscono digitando «/» a inizio riga o dopo uno spazio: testo, titoli 1–3, elenchi, citazione, codice, separatore, tabella, callout, toggle, immagine. Il menu si filtra digitando, con ↑ ↓, Invio ed Esc.
+  - Su desktop (almeno 900 px, mouse) una riga vuota mostra anche il «+» a margine, che apre lo stesso menu. Da telefono c'è solo «/».
+  - In tabella Tab passa alla cella successiva e dall'ultima aggiunge una riga. Invio su una riga vuota in fondo a callout o toggle esce dal blocco.
+- **Immagini.**
+  - Si inseriscono da «/immagine», incollando o trascinando un file.
+  - Durante il caricamento c'è una riga con il nome, la barra e «Annulla». È una decorazione, non un nodo: il nodo entra solo a caricamento finito.
+  - Gli errori (formato, oltre 10 MB, rete) restano al punto d'inserimento, con «Riprova» per la rete. Il nodo non entra.
+  - Cliccando l'immagine compare una barretta: Stretta · Media · Piena (33, 66, 100%), Alt e Rimuovi.
+- **Salvataggio.**
+  - Lo stato sta accanto al titolo: «Salvato», «Salvataggio…», «Non salvato · Riprova».
+  - Autosave dopo 1,5 s di inattività; Ctrl/Cmd+S salva subito.
+  - Il conflitto mostra il banner «Modificato altrove» sopra il corpo. L'editor diventa di sola lettura, «Copia il testo» copia titolo e testo locali, «Ricarica» carica la versione del server.
+- **Nota** nella pagina task e nella pagina Space, inline con il proprio stato e «Apri a tutta pagina».
+  - Senza nota c'è «Crea una nota»; sulla bozza di «Cattura rapida» è disattivato fino a «Crea task».
+  - Con una nota nel Cestino c'è la riga «La nota precedente è nel Cestino fino al…» con «Ripristina».
+- **`/knowledge`**: un select con Tutti, Inbox e gli Space raggruppati per Area; con Tutti compare la colonna Space. «Nuovo documento» crea subito il documento nello Space del filtro (Inbox con Tutti) e apre il titolo.
+- **Pagina documento**: il select Space sotto il titolo sposta una pagina (Inbox compreso); una nota mostra invece il suo proprietario. «Elimina» manda nel Cestino con un toast «Annulla».
+- **`/spaces`**: Aree con le sotto-aree rientrate, Progetti, Risorse, ognuno con task aperti e documenti.
+- **Pagina Space** (anche dalle Aree della sidebar), una colonna:
+  - titolo, kind e padre, poi la Nota;
+  - la mini-board Da fare · In corso · Fatto con i soli task diretti: Fatto copre gli ultimi 7 giorni, una serie mostra una card con «+N precedenti»;
+  - i documenti e gli Space figli come link.
+- **`/inbox`** aggiunge sotto i task la sezione Documenti con le pagine senza Space.
+- **Cestino**: tab Task e Documenti. Ripristinare una nota la ricollega; se il proprietario ha già una nota nuova, «Ripristina» è disattivato con il motivo.
+- **Navigazione**: in sidebar «Tutti gli Space» e «Cestino»; su telefono la bottom nav ha sette voci, Space compreso.
+- **Riquadro del prototype** (pagina documento e pagina Space): prossimo salvataggio (riesce, errore, 409), prossimo caricamento (riesce, errore, lento) e file demo (immagine, HEIC, 14 MB).
+
+Decise sul mock e registrate in ADR-0030:
+
+- Nessuna barra fissa: bubble per i mark, «/» per i blocchi, «+» a margine solo su desktop.
+- `width` dell'immagine con tre valori: Stretta, Media, Piena.
+- Stato di salvataggio accanto al titolo; banner del conflitto sopra il corpo.
+- La nota si scrive inline nella pagina del proprietario.
+- Pagina Space a una colonna. `/knowledge` con un select raggruppato per Area. Cestino con una tab Documenti.
+- Una nota nel Cestino non si ripristina se il proprietario ne ha già una nuova.
+- `/inbox` mostra anche le pagine senza Space.
+- Bottom nav a sette voci con Space.
+- «Nuovo documento» e «Crea una nota» creano subito il documento.
+
+Limiti:
+
+- Nessuna normalizzazione del paste, nessun `blockId` e nessun undo che conosca le immagini.
+- La nota orfana (proprietario non più esistente) non ha un caso demo.
+
 ## Percorsi
 
 La dashboard è l’ingresso. Cliccare un task per aprire la sua pagina. Le quattro Aree portano a progetti e risorse. Knowledge presenta i documenti per Space. Habit mostra progressi per periodo. La ricerca si apre con Cmd/Ctrl+K e consente di raggiungere anche i task completati. C apre la cattura rapida quando non si sta scrivendo.
@@ -101,4 +156,4 @@ Le proprietà locali sono dimostrate sul task; il modello è generico per ogni e
 
 Il dettaglio Habit e il contratto `GET /habits/:id/history` sono in ADR-0025. Il prototipo non implementa la modifica della granularità, la riattivazione di un habit archiviato né il completamento automatico del task dal check-in: sono decisioni o lavoro di implementazione. La ricorrenza dei task è nel prototype M3 (sopra); skip e riapertura sono in quello di M2.
 
-Il prototipo è HTML/CSS/JavaScript, non sorgente React/Mantine né file Figma. Gli stati di primo avvio e archivio sono illustrati nella pagina componenti; la lista Habit mostra anche gli archiviati. L’editor documento modifica testo semplice, non è un editor a blocchi completo. Nessuna esportazione o verifica visuale o a11y automatica è stata effettuata.
+Il prototipo è HTML/CSS/JavaScript, non sorgente React/Mantine né file Figma. Gli stati di primo avvio e archivio sono illustrati nella pagina componenti; la lista Habit mostra anche gli archiviati. L’editor documento è quello del prototype M4a (sopra): blocchi e mark, ma non Tiptap. Nessuna esportazione o verifica visuale o a11y automatica è stata effettuata.
