@@ -4,13 +4,20 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./document-schema": "./src/document-schema/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@nando/core": "workspace:*",
-    "@nando/kernel": "workspace:*"
+    "@nando/kernel": "workspace:*",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
   }
 }
