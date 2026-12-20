@@ -41,6 +41,12 @@
         "no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "@nando/capability-knowledge",
+                "message": "Nel web entra solo @nando/capability-knowledge/document-schema: il resto porta con sé Drizzle."
+              }
+            ],
             "patterns": [
               {
                 "group": [
@@ -69,6 +75,12 @@
         "no-restricted-imports": [
           "error",
           {
+            "paths": [
+              {
+                "name": "@nando/capability-knowledge",
+                "message": "Nel web entra solo @nando/capability-knowledge/document-schema: il resto porta con sé Drizzle."
+              }
+            ],
             "patterns": [
               {
                 "group": [
@@ -201,6 +213,33 @@
               {
                 "group": ["@nando/capability-*", "@nando/capability-*/**"],
                 "message": "Le capability non dipendono l'una dall'altra."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/capability-knowledge/src/document-schema/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@nando/capability-*", "@nando/capability-*/**"],
+                "message": "Le capability non dipendono l'una dall'altra."
+              },
+              {
+                "group": [
+                  "drizzle-orm",
+                  "drizzle-orm/**",
+                  "@nando/core",
+                  "@nando/core/**",
+                  "../*",
+                  "../**"
+                ],
+                "message": "Lo schema dell'editor entra nel bundle del browser: niente database e niente core."
               }
             ]
           }

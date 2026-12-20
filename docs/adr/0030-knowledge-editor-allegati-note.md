@@ -2,7 +2,7 @@
 
 - **Stato:** accettato
 - **Data:** 2026-12-15
-- **Aggiornato:** 2026-12-16, con gli esiti del mock (NAS-171)
+- **Aggiornato:** 2026-12-16, con gli esiti del mock (NAS-171); 2026-12-20, con schema e route (NAS-172)
 - **Ticket:** M4a — Knowledge editor (grilling della milestone)
 - **Emenda:** ADR-0016 (indice in M4b, matrice del paste), ADR-0018 (riferimento della nota, nota di Space), ADR-0002 (pagina Space)
 
@@ -33,6 +33,8 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - Entrano tutti i nodi v1 di ADR-0016 **tranne `wikilink`**, che arriva in M4b: paragraph, heading 1–3, liste, blockquote, codeBlock, horizontalRule, hardBreak, tabelle, image, callout, toggle, con tutti i mark.
 - Ogni nodo di blocco riceve un `blockId` UUIDv7 alla creazione, a qualunque profondità.
 - Un nodo sconosciuto in lettura si scarta con un warning e il documento viene marcato (ADR-0016, invariante 7).
+- **In scrittura niente si scarta:** un nodo, un mark o un attributo fuori schema, o un `blockId` mancante o ripetuto, respinge l'intero salvataggio con 400 e dice dove.
+- **Un documento marcato è in sola lettura.** La lettura elenca i tipi scartati in `droppedNodes` e il salvataggio risponde 422: salvarlo cancellerebbe le parti che l'editor non ha ricevuto. Il JSON salvato resta intatto.
 
 ### Forma dell'editor
 
@@ -51,6 +53,8 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - Autosave debounced (1–2 s di inattività) più salvataggio esplicito, come ADR-0016. La pagina mostra lo stato: salvato, salvataggio in corso, errore.
 - Ogni salvataggio porta la `version` letta. Se non corrisponde, l'api risponde **409**: l'editor smette di salvare e mostra un banner «Modificato altrove: ricarica». Il testo locale resta visibile e copiabile.
 - Nessun last-write-wins: nessuna scrittura scartata in silenzio.
+- Titolo, Space e contenuto viaggiano nello stesso salvataggio, sotto la stessa `version`. Cambiare Space a una pagina è un salvataggio.
+- I comandi rispondono senza il contenuto: la risposta resta 30 giorni nella tabella dell'idempotenza, che altrimenti terrebbe una copia del documento per ogni autosave.
 
 ### Allegati
 
@@ -72,7 +76,7 @@ M4a porta il flusso 4a: scrivere un documento, salvarlo e riaprirlo, con immagin
 - La nota nasce al primo utilizzo: «Crea una nota» chiama un get-or-create per owner.
 - La nota si scrive **inline** nella pagina del proprietario, con il proprio stato di salvataggio; «Apri a tutta pagina» porta a `/knowledge/$docId`.
 - **Note di Space, non di Risorsa.** Ogni Space, di qualunque kind, può avere una nota. La «nota di Risorsa» della roadmap diventa la nota dello Space `resource`.
-- Le note non compaiono nell'elenco Knowledge (ADR-0018). Una nota il cui owner non esiste più è orfana e si mostra come tale, non si cancella.
+- Le note non compaiono nell'elenco Knowledge (ADR-0018). Una nota il cui owner non esiste più è orfana e si mostra come tale, non si cancella: resta leggibile e scrivibile.
 
 ### Viste
 

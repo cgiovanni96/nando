@@ -181,6 +181,7 @@ flowchart LR
 
     WEB --> API
     WEB -.->|"solo tipi RPC"| API
+    WEB -->|"solo document-schema"| CK
     API --> COR
     API --> CK
     API --> CH
@@ -191,6 +192,7 @@ flowchart LR
     WRK --> PLT
     COR --> KER
     CK --> KER
+    CK --> COR
     CH --> KER
     CK --> PLT
     CH --> PLT
@@ -363,7 +365,7 @@ erDiagram
 
 ## 7. Modello dati: Knowledge
 
-ADR-0016, ADR-0018. Il documento è la verità; `block` è un indice derivato e ricostruibile. I wikilink vivono dentro il JSON come nodi, non in una tabella.
+ADR-0016, ADR-0018, ADR-0030. Il documento è la verità; `block` è un indice derivato e ricostruibile. I wikilink vivono dentro il JSON come nodi, non in una tabella.
 
 ```mermaid
 erDiagram
@@ -375,6 +377,8 @@ erDiagram
         uuid spaceId FK
         text title
         text kind
+        text ownerType
+        uuid ownerId
         jsonb content
         int schemaVersion
         text sensitivity
@@ -403,7 +407,9 @@ erDiagram
 
 Note:
 
-- `DOC.kind` = `page` | `note`. Una nota è un documento referenziato da un'entità con `EntityRef`.
+- `DOC.kind` = `page` | `note`. Una nota porta il riferimento al proprietario (`ownerType` = `task` | `space`, `ownerId`) e non ha `spaceId`; ogni proprietario ha al massimo una nota attiva.
+- `DOC.spaceId` e `DOC.ownerId` non hanno foreign key: Knowledge e core sono pacchetti diversi (ADR-0011).
+- `BLOCK_INDEX` nasce in M4b con un rebuild; in M4a esiste solo il JSON con i `blockId`.
 - `BLOCK_INDEX.links` contiene i `docId` risolti dei wikilink: i backlink sono una query, non una scansione.
 - Un wikilink rotto non ha `docId` e non entra in `links`.
 - `ATTACHMENT` non è nel documento: il nodo immagine porta solo `attachmentId`.

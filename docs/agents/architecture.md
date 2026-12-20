@@ -20,6 +20,7 @@ Read this before:
 
 ```text
 apps/web  ──type-only──▶  apps/api (AppType)
+apps/web  ──▶  packages/capability-knowledge/document-schema (that subpath only)
 apps/api  ──▶  packages/core, packages/capability-*, packages/kernel, packages/platform
 apps/worker ──▶  packages/core, packages/capability-*, packages/kernel, packages/platform
 packages/capability-*  ──▶  packages/core, packages/kernel
@@ -31,6 +32,9 @@ packages/platform  ──▶  packages/kernel
 Rules:
 
 - `apps/web` never touches the database and never imports `packages/platform`.
+- `apps/web` imports one thing from a capability: `@nando/capability-knowledge/document-schema`, the
+  ProseMirror schema shared by the editor and `api` (ADR-0010, amendment 2026-12-20). That folder runs
+  in the browser: no Drizzle, no `packages/core`, no imports from the rest of the package.
 - Domain writes go only through module commands in `packages/core` or a capability, called by `apps/api` routes or by `apps/worker` jobs and consumers (ADR-0010, amendment 2026-12-01). The worker writes infrastructure tables (outbox, receipts, `pgboss`) directly, never domain tables.
 - `packages/core` does not depend on a capability; capabilities do not depend on each other.
 - Each process has exactly one composition root.
@@ -54,7 +58,8 @@ packages/<package>/src/
 Rules:
 
 - `index.ts` is the only file another package may import. It re-exports the public surface; it
-  never re-exports internals.
+  never re-exports internals. The one exception is a subpath declared in the package's `exports`:
+  today only `@nando/capability-knowledge/document-schema`.
 - `schema.ts` exists only in the package that owns the table. `packages/platform` re-exports it so
   the migration journal stays single.
 - `ports.ts` contains interfaces, not implementations.
@@ -196,6 +201,8 @@ Rules:
 - `pnpm lint` enforces the rest through `.oxlintrc.json`:
   - `import/no-cycle`;
   - `no-restricted-imports` overrides for `web`, `api/http`, `kernel`, `core`, and capabilities;
+  - `no-restricted-imports` keeps the root of `@nando/capability-knowledge` out of `apps/web`, and
+    Drizzle and `@nando/core` out of its `document-schema/` folder;
   - `no-restricted-imports` also forbids `../`-prefixed imports in `apps/web`, `apps/api` and
     `apps/worker`, `@api/*` from web source, and `@web/server` from `components/` and `lib/`;
   - `unicorn/filename-case` on `apps/web/src/**`: kebab-case, with `__root` and `$` route files

@@ -4,7 +4,7 @@
 - **Data:** 2026-10-28
 - **Ticket:** NAS-51 — Stack, repo e deployment
 - **Mappa:** NAS-41 — Nando v1, Fondazione decision-complete
-- **Emendato da:** emendamento 2026-12-01 in fondo (invariante 3: i job del worker scrivono tramite i comandi del core, NAS-163)
+- **Emendato da:** emendamento 2026-12-01 in fondo (invariante 3: i job del worker scrivono tramite i comandi del core, NAS-163); emendamento 2026-12-20 in fondo (`web` importa lo schema dell'editor, NAS-172)
 
 ## Contesto
 
@@ -166,3 +166,17 @@ Conseguenze:
 - Il worker compone i moduli che usa nel proprio composition root, con le stesse porte di `api`: Space per i controlli, l'outbox per gli eventi. Un comando chiamato dal worker scrive aggregate ed evento nella stessa transazione, come da `api`.
 - Il worker scrive con query proprie solo le tabelle d'infrastruttura: outbox, ricevute dei consumer, schema `pgboss`.
 - Idempotenza per `commandId` e attore restano di `api`: un job è idempotente per costruzione (la finestra si estende con `ON CONFLICT DO NOTHING`), un consumer per `eventId`.
+
+## Emendamento 2026-12-20 — `web` importa lo schema dell'editor
+
+**Stato:** accettato. Ticket: NAS-172. Aggiunge un arco al grafo dei workspace.
+
+ADR-0030 vuole un solo schema ProseMirror: l'editor scrive e `api` valida con le stesse regole. I tipi RPC non bastano, perché lo schema è codice che gira nel browser.
+
+`apps/web` dipende da `packages/capability-knowledge`, ma importa **solo il sottopercorso `@nando/capability-knowledge/document-schema`**, dichiarato negli `exports` del pacchetto. La cartella dipende da Tiptap, Zod e `kernel`: niente Drizzle, niente `core`, niente dal resto del pacchetto.
+
+Conseguenze:
+
+- L'invariante 2 non cambia: `web` non conosce il database. La radice del pacchetto, che porta con sé la tabella `doc`, resta vietata a `web`.
+- Il grafo non distingue un sottopercorso dalla radice, quindi qui il confine lo difende `pnpm lint` nei due versi: `web` non importa la radice, la cartella non importa database e `core`.
+- **Alternativa scartata, un nono workspace per lo schema:** lo schema appartiene a Knowledge e cambia con lei; un pacchetto in più per una cartella non toglie il bisogno della regola.

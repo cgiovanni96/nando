@@ -41,6 +41,10 @@ export const openApiOptions = {
         description: "Task core: titolo, stato, scadenza e Space.",
       },
       {
+        name: "documents",
+        description: "Document di Knowledge: pagine e note di Task e Space.",
+      },
+      {
         name: "notifications",
         description: "Centro notifiche in-app e offset di default dei promemoria.",
       },

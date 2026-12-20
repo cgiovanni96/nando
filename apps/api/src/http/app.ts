@@ -1,3 +1,4 @@
+import { createDocumentModule } from "@nando/capability-knowledge";
 import {
   createNotificationModule,
   createSpaceModule,
@@ -18,6 +19,7 @@ import { errorEnvelope } from "./envelope";
 import { HttpError, toHttpError } from "./errors";
 import { createAgendaRoutes } from "./agenda/routes";
 import { createBoardRoutes } from "./board/routes";
+import { createDocumentRoutes } from "./documents/routes";
 import { createHealthRoutes } from "./health";
 import { createInboxRoutes } from "./inbox/routes";
 import { createNotificationRoutes } from "./notifications/routes";
@@ -103,6 +105,14 @@ export function createContractApp(deps: ApiDeps) {
     defaultTimeZone: deps.config.OWNER_TIME_ZONE,
   });
 
+  const documents = createDocumentModule({
+    db: deps.db,
+    clock: systemClock,
+    ids: newId,
+    spacePort: { get: (spaceId) => spaces.queries.get(spaceId) },
+    taskPort: { get: (taskId) => tasks.queries.get(taskId) },
+  });
+
   return new Hono<ApiEnv>()
     .route("/", createSystemRoutes(deps))
     .route("/", createSpaceRoutes(deps, spaces))
@@ -110,7 +120,8 @@ export function createContractApp(deps: ApiDeps) {
     .route("/", createTaskRoutes(deps, tasks))
     .route("/", createAgendaRoutes(deps, tasks))
     .route("/", createBoardRoutes(deps, tasks))
-    .route("/", createNotificationRoutes(deps, notifications));
+    .route("/", createNotificationRoutes(deps, notifications))
+    .route("/", createDocumentRoutes(deps, documents));
 }
 
 /** App completa del processo api: richieste, errori, health, contratto e docs. */
